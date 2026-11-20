@@ -281,7 +281,8 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             endpoint = ep.public_endpoint(s)
             alerts = svc.tamper_alerts(s, [device_id]).get(device_id, 0)
             silent = svc.is_silent(dev, svc.get_policy(s)["silent_days"])
-        return render(request, "device.html", alerts=alerts, silent=silent, is_tamper=svc.is_tamper, dev=dev, inv=dev.inv(), caps=dev.caps(), tab=tab, commands=cmds,
+            wipe_otp = svc.wipe_otp_required(s, settings)
+        return render(request, "device.html", wipe_otp=wipe_otp, alerts=alerts, silent=silent, is_tamper=svc.is_tamper, dev=dev, inv=dev.inv(), caps=dev.caps(), tab=tab, commands=cmds,
                       events=events, rkeys=rkeys, same_serial=same_serial, lock_state=svc.lock_state(list(cmds)),
                       rescues=rescues, builds=builds, endpoint=endpoint)
 
@@ -349,12 +350,31 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                 params = svc.build_params(action, form)
                 if action in svc.WIPE_ACTIONS:
                     params = svc.confirm_wipe(dev, str(form.get("confirm", "")), dry_run, params)
+                    if not dry_run and svc.wipe_otp_required(s, settings) \
+                            and not svc.check_wipe_otp(device_id, user.id, str(form.get("otp", ""))):
+                        raise ValueError("wrong or expired one-time code (request a new one)")
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
             svc.create_command(s, device_id, action, params, dry_run, user.username, client_ip(request))
             s.commit()
         worker.wake()
         return device_commands(request, device_id, user)
+
+    @app.post("/devices/{device_id}/wipe-otp", response_class=HTMLResponse, dependencies=[Depends(check_csrf)])
+    def device_wipe_otp(request: Request, device_id: str, user: User = Depends(require("admin"))):
+        lang = pick_lang(request)
+        with db() as s:
+            dev = s.get(Device, device_id)
+            if dev is None or dev.status not in ("active", "lost"):
+                raise HTTPException(404)
+            if not notify.load(settings)["enabled"]:
+                return HTMLResponse(f'<span class="bad-text small">{translate(lang, "otp.no_alerts")}</span>')
+            code = svc.issue_wipe_otp(device_id, user.id)
+            svc.audit(s, user.username, "wipe.otp", device_id, ip=client_ip(request))
+            s.commit()
+        notify.send("Wipe confirmation code",
+                    f"{dev.hostname or dev.id}: code {code} (valid 10 min), requested by {user.username}", "urgent", "warning")
+        return HTMLResponse(f'<span class="ok-text small">{translate(lang, "otp.sent")}</span>')
 
     @app.post("/devices/{device_id}/lost-mode", dependencies=[Depends(check_csrf)])
     def device_lost_mode(request: Request, device_id: str, dry_run: bool = Form(False), notice: str = Form(""),
@@ -719,12 +739,14 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     @app.post("/settings/policy", dependencies=[Depends(check_csrf)])
     def settings_policy(request: Request, heartbeat_s: int = Form(300), inventory_h: int = Form(6),
                         offline_lock_days: int = Form(0), location_windows: bool = Form(False), silent_days: int = Form(7),
+                        wipe_require_otp: bool = Form(False),
                         offline_lock_minutes: int = Form(0),  # testing knob; not shown in the UI
                         user: User = Depends(require("admin"))):
         with db() as s:
             pol = svc.set_policy(s, {"heartbeat_s": heartbeat_s, "inventory_s": inventory_h * 3600,
                                      "offline_lock_days": offline_lock_days, "location_windows": location_windows,
-                                     "offline_lock_minutes": offline_lock_minutes, "silent_days": silent_days})
+                                     "offline_lock_minutes": offline_lock_minutes, "silent_days": silent_days,
+                                     "wipe_require_otp": wipe_require_otp})
             svc.audit(s, user.username, "policy.update", "", pol, client_ip(request))
             ids = s.exec(select(Device.id).where(Device.online == True, col(Device.status).in_(("active", "lost")))).all()  # noqa: E712
             s.commit()

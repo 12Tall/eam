@@ -320,6 +320,13 @@
       <label class="check"><input type="checkbox" name="overwrite" value="true" checked> {{ t('wipe.overwrite') }}</label>
       {% endif %}
       <label>{{ t('wipe.type_host', host=dev.hostname or dev.id) }}<input name="confirm" autocomplete="off" class="mono"></label>
+      {% if wipe_otp %}
+      <div class="row wrap">
+        <label>{{ t('otp.code') }}<input name="otp" autocomplete="off" inputmode="numeric" maxlength="6" class="mono"></label>
+        <span id="otp-{{ w }}"><button type="button" class="small" hx-post="/devices/{{ dev.id }}/wipe-otp" hx-target="#otp-{{ w }}" hx-swap="innerHTML">{{ t('otp.send') }}</button></span>
+      </div>
+      <p class="muted small">{{ t('otp.help') }}</p>
+      {% endif %}
       <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
       <button class="danger">{{ t('action.' ~ w) }}</button>
     </form>

@@ -72,3 +72,47 @@ def test_send_only_when_enabled(env):
     finally:
         srv.shutdown()
         notify.configure(None)
+
+
+def test_wipe_otp_required_flow(env, admin):
+    """A real wipe needs a one-time code delivered to the alert channel (opt-in policy)."""
+    import re
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session
+    from eam_server import services as svc
+    from eam_server.web import create_app
+    from .test_phase3 import active_device
+    from .test_web import csrf_of, login
+
+    settings, keys, engine = env
+    agent = active_device(keys, engine)
+    host = "PC-01"  # FakeAgent enrolls with hostname PC-01
+
+    Capture.posts.clear()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Capture)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        notify.save(settings, {**notify.load(settings), "enabled": True, "server": f"http://127.0.0.1:{srv.server_port}"})
+        with Session(engine) as s:
+            svc.set_policy(s, {"wipe_require_otp": True})
+            s.commit()
+        c = TestClient(create_app(settings, keys, engine))  # configures notify
+        login(c, "admin", "correct horse battery")
+        csrf = csrf_of(c)
+        base = {"action": "wipe.selective", "paths": "C:\\Users\\*\\Documents", "confirm": host, "csrf": csrf}
+
+        # dry-run does not need a code
+        assert c.post(f"/devices/{agent.dev}/command", data={**base, "dry_run": "true"}).status_code == 200
+        # a real wipe without a code is refused
+        assert c.post(f"/devices/{agent.dev}/command", data=base).status_code == 400
+        # request a code; it is pushed to the channel, never returned in the HTTP response
+        r = c.post(f"/devices/{agent.dev}/wipe-otp", headers={"X-CSRF-Token": csrf})
+        assert r.status_code == 200 and not re.search(r"\d{6}", r.text)
+        code = re.search(rb"code (\d{6})", _wait_posts(1)[-1][2]).group(1).decode()
+        # wrong code refused, right code accepted (and single-use)
+        assert c.post(f"/devices/{agent.dev}/command", data={**base, "otp": "000000"}).status_code == 400
+        assert c.post(f"/devices/{agent.dev}/command", data={**base, "otp": code}).status_code == 200
+        assert c.post(f"/devices/{agent.dev}/command", data={**base, "otp": code}).status_code == 400  # reused
+    finally:
+        srv.shutdown()
+        notify.configure(None)

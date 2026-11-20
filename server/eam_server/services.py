@@ -50,13 +50,38 @@ CHANGING_ACTIONS = ("message.show", "lock.os", "lock.recovery", "unlock", "power
                     "bitlocker.enable", "bitlocker.rotate", "file.push", "script.run", "agent.update",
                     "wipe.crypto", "wipe.mdm", "wipe.selective")
 WIPE_ACTIONS = ("wipe.crypto", "wipe.mdm", "wipe.selective")
+
+# One-time wipe confirmation codes (simple OTP delivered to the alert channel). Process-local, short-lived.
+_WIPE_OTP: dict[tuple[str, int], tuple[str, float]] = {}
+WIPE_OTP_TTL = 600
+
+
+def issue_wipe_otp(device_id: str, uid: int) -> str:
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    _WIPE_OTP[(device_id, uid)] = (code, time.time() + WIPE_OTP_TTL)
+    return code
+
+
+def check_wipe_otp(device_id: str, uid: int, code: str) -> bool:
+    saved = _WIPE_OTP.get((device_id, uid))
+    if not saved or saved[1] < time.time():
+        return False
+    if secrets.compare_digest(saved[0], (code or "").strip()):
+        _WIPE_OTP.pop((device_id, uid), None)
+        return True
+    return False
+
+
+def wipe_otp_required(s: Session, settings: Settings) -> bool:
+    """A real wipe needs an OTP only when the admin turned it on AND alerts can deliver it."""
+    return bool(get_policy(s).get("wipe_require_otp")) and notify.load(settings)["enabled"]
 SCRIPT_SHELLS = ("powershell", "cmd")
 SCRIPT_MAX = 64 * 1024
 RESCUE_TARGETS = ("filekiwi", "server")
 ENCRYPTION_METHODS = ("XtsAes256", "XtsAes128", "Aes256", "Aes128")
 
 DEFAULT_POLICY = {"heartbeat_s": 300, "inventory_s": 21600, "offline_lock_days": 0, "location_windows": False,
-                  "offline_lock_minutes": 0, "silent_days": 7}
+                  "offline_lock_minutes": 0, "silent_days": 7, "wipe_require_otp": False}
 TAMPER_KINDS = ("agent.tamper.", "agent.uninstalled", "agent.update.rollback", "agent.update_failed", "agent.agent.update_failed")
 ALERT_DAYS = 30
 SNAPSHOTS_KEPT = 30
@@ -178,6 +203,7 @@ def set_policy(s: Session, pol: dict[str, Any]) -> dict[str, Any]:
         "location_windows": bool(pol.get("location_windows", False)),
         "offline_lock_minutes": max(0, int(pol.get("offline_lock_minutes", 0))),  # testing knob, not in the UI
         "silent_days": max(1, int(pol.get("silent_days", 7))),  # server-side only: flag devices not seen for N days
+        "wipe_require_otp": bool(pol.get("wipe_require_otp", False)),  # one-time code (via the alert channel) for real wipes
     }
     row = s.get(Setting, "policy") or Setting(key="policy", value="{}")
     row.value = json.dumps(clean)

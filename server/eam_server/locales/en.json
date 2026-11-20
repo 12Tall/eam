@@ -402,5 +402,11 @@
   "notify.test": "Send test",
   "notify.test_ok": "sent",
   "notify.test_fail": "failed",
-  "notify.events": "Alerts are sent for: a lost device coming online, tamper attempts, offline self-lock, agent removal, and completed wipes."
+  "notify.events": "Alerts are sent for: a lost device coming online, tamper attempts, offline self-lock, agent removal, and completed wipes.",
+  "otp.code": "One-time code",
+  "otp.send": "Send code to alerts",
+  "otp.sent": "code sent — check your alerts",
+  "otp.no_alerts": "alerts are off — enable them in Settings to use a code",
+  "otp.help": "A real wipe needs a one-time code: send it, read it from your alerts, and enter it here.",
+  "settings.wipe_otp": "Require a one-time code (sent to alerts) for wipes"
 }

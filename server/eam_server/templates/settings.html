@@ -36,6 +36,7 @@
     <label>{{ t('settings.inventory_h') }}<input type="number" name="inventory_h" min="1" value="{{ (policy.inventory_s // 3600) or 1 }}"></label>
     <label>{{ t('settings.offline_lock_days') }}<input type="number" name="offline_lock_days" min="0" value="{{ policy.offline_lock_days }}"></label>
     <label>{{ t('settings.silent_days') }}<input type="number" name="silent_days" min="1" value="{{ policy.silent_days }}"></label>
+    <label class="check"><input type="checkbox" name="wipe_require_otp" value="true" {{ 'checked' if policy.wipe_require_otp }}> {{ t('settings.wipe_otp') }}</label>
     <label class="check"><input type="checkbox" name="location_windows" value="true" {{ 'checked' if policy.location_windows }}> {{ t('settings.location_windows') }}</label>
     <button class="primary">{{ t('common.save') }}</button>
   </form>
