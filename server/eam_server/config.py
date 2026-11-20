@@ -44,6 +44,12 @@ class Settings:
     # Private broker (deploy/emqx): EMQX asks /mqtt/auth and /mqtt/acl, authenticated with this secret.
     broker_hook_secret: str = field(default_factory=lambda: os.environ.get("EAM_BROKER_HOOK_SECRET", ""))
     agent_broker_auth: str = field(default_factory=lambda: os.environ.get("EAM_AGENT_BROKER_AUTH", ""))  # "eam-hmac"
+    # Scheduled encrypted backups (needs EAM_BACKUP_PASSPHRASE). Point EAM_BACKUP_DIR at a volume you
+    # copy off-site; the backup holds the KEK + recovery keys, so keep the passphrase with that copy.
+    backup_dir: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_DIR", ""))
+    backup_passphrase: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PASSPHRASE", ""))
+    backup_interval_h: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_INTERVAL_H", "0")))  # 0 = off
+    backup_keep: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_KEEP", "7")))
 
     @property
     def db_path(self) -> Path:

@@ -21,6 +21,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 from starlette.middleware.sessions import SessionMiddleware
 
+from . import backup
 from . import blobstore
 from . import endpoint as ep
 from . import notify
@@ -95,6 +96,19 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     ep_mgr = ep.EndpointManager(settings, engine, cert_fp)
     loop_ref: dict[str, asyncio.AbstractEventLoop] = {}
 
+    async def _backup_loop():
+        if len(settings.backup_passphrase) < backup.MIN_PASSPHRASE:
+            log.error("scheduled backups disabled: EAM_BACKUP_PASSPHRASE is too short")
+            return
+        while True:
+            await asyncio.sleep(settings.backup_interval_h * 3600)
+            try:
+                out = await asyncio.to_thread(backup.scheduled, settings, keys.db_key)
+                log.info("scheduled backup written: %s", out)
+            except Exception:  # noqa: BLE001 - a failed backup must not stop the server
+                log.exception("scheduled backup failed")
+                notify.send("Backup failed", "the scheduled server backup failed - check the logs", "high", "warning")
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         loop_ref["loop"] = asyncio.get_running_loop()
@@ -103,6 +117,9 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             tasks.append(asyncio.create_task(worker.run()))
         if settings.endpoint_enabled:
             tasks.append(asyncio.create_task(ep_mgr.run(worker.heartbeat_now)))
+        if settings.backup_interval_h > 0 and settings.backup_dir and settings.backup_passphrase:
+            tasks.append(asyncio.create_task(_backup_loop()))
+            log.info("scheduled backups every %dh to %s", settings.backup_interval_h, settings.backup_dir)
         yield
         for task in tasks:
             task.cancel()
@@ -635,7 +652,8 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             key_gens = dict(s.exec(select(Device.server_gen, func.count()).where(col(Device.status).in_(("active", "lost")))
                                    .group_by(Device.server_gen)).all())
         notify_cfg = notify.load(settings)
-        return render(request, "settings.html", policy=policy, keys=keys, settings=settings,
+        backup_status = backup.status(settings)
+        return render(request, "settings.html", backup_status=backup_status, policy=policy, keys=keys, settings=settings,
                       mqtt_connected=worker.connected, mqtt_error=worker.last_error, ep_cfg=ep_cfg, ep_status=ep_status,
                       cert_fp=cert_fp, builds=builds, versions=versions, key_gens=key_gens,
                       notify_cfg=notify_cfg, notify_url=notify.url(notify_cfg))
@@ -689,6 +707,19 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             svc.audit(s, user.username, "notify.regenerate", "", ip=client_ip(request))
             s.commit()
         return RedirectResponse("/settings#notify", status_code=303)
+
+    @app.post("/settings/backup-now", dependencies=[Depends(check_csrf)])
+    async def settings_backup_now(request: Request, user: User = Depends(require("admin"))):
+        if not settings.backup_dir or len(settings.backup_passphrase) < backup.MIN_PASSPHRASE:
+            raise HTTPException(400, "set EAM_BACKUP_DIR and a long EAM_BACKUP_PASSPHRASE first")
+        try:
+            out = await asyncio.to_thread(backup.scheduled, settings, keys.db_key)
+        except backup.BackupError as e:
+            raise HTTPException(400, str(e)) from e
+        with db() as s:
+            svc.audit(s, user.username, "backup.create", out.name, ip=client_ip(request))
+            s.commit()
+        return RedirectResponse("/settings#backups", status_code=303)
 
     @app.post("/settings/notify/test", response_class=HTMLResponse, dependencies=[Depends(check_csrf)])
     async def settings_notify_test(request: Request, user: User = Depends(require("admin"))):

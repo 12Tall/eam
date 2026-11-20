@@ -408,5 +408,17 @@
   "otp.sent": "code sent — check your alerts",
   "otp.no_alerts": "alerts are off — enable them in Settings to use a code",
   "otp.help": "A real wipe needs a one-time code: send it, read it from your alerts, and enter it here.",
-  "settings.wipe_otp": "Require a one-time code (sent to alerts) for wipes"
+  "settings.wipe_otp": "Require a one-time code (sent to alerts) for wipes",
+  "backup.title": "Backups",
+  "backup.help": "Encrypted backup of the whole data directory (keys, KEK, database, files). Losing it means losing every escrowed recovery key and control of the fleet.",
+  "backup.unset": "Set EAM_BACKUP_DIR and a long EAM_BACKUP_PASSPHRASE (and EAM_BACKUP_INTERVAL_H for a schedule) to enable backups.",
+  "backup.schedule": "Schedule",
+  "backup.every_h": "every {h} h",
+  "backup.manual_only": "manual only (EAM_BACKUP_INTERVAL_H = 0)",
+  "backup.folder": "Folder",
+  "backup.keep": "Keep (most recent)",
+  "backup.recent": "Recent backups",
+  "backup.none": "none yet",
+  "backup.now": "Back up now",
+  "backup.offsite": "Point the folder at a volume you copy off-site, and keep the passphrase with that copy — the backup contains the recovery keys."
 }

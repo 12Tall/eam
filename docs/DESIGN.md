@@ -329,6 +329,14 @@ wipes. The channel id is the only secret, so it is treated like a password and s
 alerts contain a device hostname and the event, never recovery keys, passwords or the admin's
 identity. Self-host ntfy to keep everything on-premises.
 
+### 8.2 Scheduled backups (phase 5)
+
+`EAM_BACKUP_DIR` + `EAM_BACKUP_PASSPHRASE` + `EAM_BACKUP_INTERVAL_H` (0 = manual) run an encrypted
+backup (§ backup.py: Argon2id + AES-256-GCM) of the whole data directory on a timer and keep the
+newest `EAM_BACKUP_KEEP`. Settings → Backups shows the schedule and recent files and has a *Back up
+now* button; a failed scheduled backup raises an alert. Point the folder at an off-site/cloud volume
+and keep the passphrase with that copy — the backup holds the KEK and the escrowed recovery keys.
+
 ## 9. Server
 
 ### 9.1 Roles

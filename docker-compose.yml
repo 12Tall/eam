@@ -17,11 +17,16 @@ services:
       EAM_BROKER_PASSWORD: ${EAM_BROKER_PASSWORD:-}
       EAM_BROKER_HOOK_SECRET: ${EAM_BROKER_HOOK_SECRET:-}
       EAM_AGENT_BROKER_AUTH: ${EAM_AGENT_BROKER_AUTH:-}
+      EAM_BACKUP_DIR: ${EAM_BACKUP_DIR:-}
+      EAM_BACKUP_PASSPHRASE: ${EAM_BACKUP_PASSPHRASE:-}
+      EAM_BACKUP_INTERVAL_H: ${EAM_BACKUP_INTERVAL_H:-0}
+      EAM_BACKUP_KEEP: ${EAM_BACKUP_KEEP:-7}
       EAM_ADMIN_USER: ${EAM_ADMIN_USER:-admin}
       EAM_ADMIN_PASSWORD: ${EAM_ADMIN_PASSWORD:?set EAM_ADMIN_PASSWORD in .env}
       TZ: ${TZ:-UTC}
     volumes:
       - ./data:/data
+      - ./backups:/backups            # EAM_BACKUP_DIR=/backups: point this at an off-site/cloud volume
       - ./deploy/tls:/tls:ro          # only needed for a private-CA broker (make dev-certs)
       # Public file endpoint (pushes, agent updates, rescue uploads). UPnP detection of the router's
       # WAN address needs host networking; with bridged Docker only the public IP is detected.

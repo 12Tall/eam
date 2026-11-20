@@ -124,8 +124,11 @@ Keys, backup, broker, location
       agent-removed / wipe-done; off by default, on-prem capable (`notify.py`, Settings → Alerts)
 - [x] Agent runs silently: SYSTEM service in session 0, every child process spawned with no window
       (install/update/guard included) — honest name + Authenticode signature kept (not AV evasion)
+- [x] Scheduled encrypted backups + retention (Settings → Backups; `EAM_BACKUP_*`), manual "Back up now"
+- [x] Optional one-time code for wipes, delivered to the alert channel (not TOTP)
+- [x] Lost-device helpdesk runbook + deploy checklist, EN/中文 (`docs/RUNBOOK.md`)
 - [ ] Email/webhook variants of alerts if ntfy does not fit
-- [ ] Scheduled encrypted backups + retention; housekeeping of old rescues/blobs/snapshots
+- [ ] Housekeeping of old rescues/blobs/inventory snapshots
 
 Not done (by decision or needs real-world input)
 - [ ] 2FA for admins: declined (TOTP not wanted); a simple emailed/pushed OTP can be added if asked

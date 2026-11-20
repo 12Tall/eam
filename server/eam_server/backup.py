@@ -121,6 +121,44 @@ def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, includ
     return manifest
 
 
+BACKUP_GLOB = "eam-backup-*.eamb"
+
+
+def prune(folder: Path, keep: int) -> list[Path]:
+    """Delete all but the newest `keep` backups (keep <= 0 keeps them all). Returns the removed files."""
+    files = sorted(folder.glob(BACKUP_GLOB))
+    removed = files[:-keep] if keep > 0 and len(files) > keep else []
+    for f in removed:
+        f.unlink(missing_ok=True)
+    return removed
+
+
+def scheduled(settings, db_key: bytes) -> Path:
+    """One scheduled backup into settings.backup_dir, then prune to settings.backup_keep."""
+    folder = Path(settings.backup_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / ("eam-backup-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + ".eamb")
+    create(settings, db_key, out, settings.backup_passphrase)
+    prune(folder, settings.backup_keep)
+    return out
+
+
+def status(settings) -> dict:
+    """What the Settings page shows about scheduled backups."""
+    import datetime as _dt
+    enabled = bool(settings.backup_dir and settings.backup_passphrase)
+    info: dict = {"enabled": enabled and settings.backup_interval_h > 0, "configured": enabled,
+                  "dir": settings.backup_dir, "interval_h": settings.backup_interval_h, "keep": settings.backup_keep,
+                  "ready": enabled and len(settings.backup_passphrase) >= MIN_PASSPHRASE, "files": []}
+    folder = Path(settings.backup_dir) if settings.backup_dir else None
+    if folder and folder.is_dir():
+        for f in sorted(folder.glob(BACKUP_GLOB), reverse=True)[:5]:
+            st = f.stat()
+            info["files"].append({"name": f.name, "size": st.st_size,
+                                  "at": _dt.datetime.fromtimestamp(st.st_mtime, UTC).isoformat()})
+    return info
+
+
 def _records(path: Path, passphrase: str) -> Iterator[bytes]:
     with open(path, "rb") as f:
         head = f.read(len(MAGIC) + 16 + 12 + 8)

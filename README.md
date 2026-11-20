@@ -12,6 +12,7 @@ signed and end-to-end encrypted on top of TLS, devices are addressed by rotating
 | **Protocol** | v2: Ed25519 + NaCl box, padded frames, rotating per-device topic tags, anonymous enrollment — `docs/PROTOCOL.md` |
 | **Design** | architecture, threat model, lock/wipe mechanics — `docs/DESIGN.md` |
 | **Plan** | phases and status — `docs/ROADMAP.md` |
+| **Runbook** | lost-device helpdesk steps + deploy checklist (EN/中文) — `docs/RUNBOOK.md` |
 
 **Status: Phase 4 (v0.4)** — enrollment with admin approval, full inventory, BitLocker
 recovery-key escrow, roles, EN/中文 UI; **lock / unlock / BitLocker management** (enable with escrow

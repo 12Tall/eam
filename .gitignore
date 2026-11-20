@@ -19,3 +19,5 @@ server/.venv/
 .vm/
 deploy/sign/
 deploy/emqx/emqx.conf
+/backups/
+backups/

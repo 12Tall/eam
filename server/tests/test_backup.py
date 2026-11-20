@@ -57,3 +57,24 @@ def test_backup_damage_detected(env, tmp_path):
     with pytest.raises(backup.BackupError):
         backup.verify(out, "correct horse battery staple")
 
+
+
+def test_scheduled_backup_and_prune(env, tmp_path, monkeypatch):
+    settings, keys, engine = env
+    monkeypatch.setenv("EAM_BACKUP_DIR", str(tmp_path / "bk"))
+    monkeypatch.setenv("EAM_BACKUP_PASSPHRASE", "a long enough passphrase")
+    monkeypatch.setenv("EAM_BACKUP_KEEP", "3")
+    from eam_server.config import Settings
+    settings = Settings()
+    outs = []
+    for i in range(4):
+        import time
+        out = backup.scheduled(settings, keys.db_key)
+        outs.append(out)
+        # distinct timestamps/names
+        out.rename(out.with_name(f"eam-backup-2026010{i}-000000.eamb"))
+    backup.prune(tmp_path / "bk", settings.backup_keep)
+    kept = sorted((tmp_path / "bk").glob("eam-backup-*.eamb"))
+    assert len(kept) == 3 and backup.verify(kept[-1], "a long enough passphrase")["tables"]
+    st = backup.status(settings)
+    assert st["configured"] and st["ready"] and st["keep"] == 3 and len(st["files"]) == 3

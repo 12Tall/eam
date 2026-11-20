@@ -88,6 +88,23 @@
   </div>
   <p class="muted small">{{ t('notify.events') }}</p>
 </div>
+<div class="card" id="backups"><h3>{{ t('backup.title') }}</h3>
+  <p class="muted small">{{ t('backup.help') }}</p>
+  {% if not backup_status.configured %}
+  <p class="alert warn small">{{ t('backup.unset') }}</p>
+  {% else %}
+  <dl class="kv">
+    <dt>{{ t('backup.schedule') }}</dt><dd>{% if backup_status.enabled %}<span class="ok-text">{{ t('backup.every_h', h=backup_status.interval_h) }}</span>{% else %}<span class="muted">{{ t('backup.manual_only') }}</span>{% endif %}</dd>
+    <dt>{{ t('backup.folder') }}</dt><dd class="mono small">{{ backup_status.dir }}</dd>
+    <dt>{{ t('backup.keep') }}</dt><dd>{{ backup_status.keep }}</dd>
+    <dt>{{ t('backup.recent') }}</dt><dd>
+      {% for f in backup_status.files %}<div class="mono small">{{ f.name }} · {{ f.size|bytes }} · {{ f.at|dt }}</div>
+      {% else %}<span class="muted">{{ t('backup.none') }}</span>{% endfor %}</dd>
+  </dl>
+  <form method="post" action="/settings/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('backup.now') }}</button></form>
+  {% endif %}
+  <p class="muted small">{{ t('backup.offsite') }}</p>
+</div>
 <div class="card" id="builds"><h3>{{ t('builds.title') }}</h3>
   <p class="muted small">{{ t('builds.help') }}</p>
   <p class="small">{{ t('builds.fleet') }}: {% for v, n in versions.items() %}<span class="pill">{{ v or '?' }} × {{ n }}</span> {% endfor %}</p>

@@ -1,0 +1,159 @@
+# WDGA EAM — Runbook / 操作手册
+
+Practical procedures for the helpdesk and the admin. English first, 简体中文在后。
+
+---
+
+## 1. A device is lost or stolen (helpdesk)
+
+In the console, open the device (search by hostname, user or serial).
+
+1. **Mark it lost** — *Mark as lost* on the device page. It turns red in the list; the agent will
+   also auto-lock if it stays offline past the policy limit.
+2. **(Optional) Rescue files first** — *Data & erase → Rescued files* (or the *Files* tab to pick
+   folders). The device packs them into a password ZIP and uploads to file.kiwi or this server.
+   *Show link & password* to download them. Do this **before** a crypto-erase — erase is final.
+3. **Lock it** — the **Lost mode…** button runs, in order: sign everyone out + disable the local
+   accounts, then force the BitLocker recovery screen and reboot. Tick *dry-run* first to preview.
+   The thief now needs the 48-digit recovery key, which only you have.
+4. **Or erase it** — *Data & erase* tab (admin only, type the hostname to confirm; if one-time codes
+   are on, also enter the code sent to your alerts):
+   - **Crypto-erase** — seconds; the disk stays encrypted with a key nobody has. Needs BitLocker on.
+     The server then destroys its copy of the recovery keys — **unrecoverable**, rescue first.
+   - **Factory reset (MDM)** — Windows wipes and reinstalls itself (30–90 min).
+   - **Selective wipe** — delete chosen folders only; the device stays usable.
+
+## 2. Recover a device (owner found it / wrong alarm)
+
+If it only had **Lost mode / OS lock** (not erased):
+
+1. On the device page, **Mark as found** and send **Unlock**. When the device next connects it
+   re-enables the accounts, restores the login notice, re-adds the TPM protector and rotates the
+   recovery key automatically.
+
+If the device is **stuck at the blue BitLocker recovery screen**:
+
+1. Device page → **BitLocker** tab → find the volume's recovery key → **Reveal** (this is audited).
+2. Read the 48 digits to the user; they type them on the recovery screen and press Enter.
+   The screen **powers the PC off after ~1 minute idle** — if it does, power it on and read again.
+3. Windows boots. The agent comes online; send **Unlock** so it restores TPM boot and rotates the
+   now-disclosed key (the old one is marked *superseded*).
+
+## 3. Removing the agent from a PC
+
+The agent is tamper-protected: a local admin cannot stop or delete it. To remove it legitimately:
+
+1. Device page → **Overview → Uninstall code → Reveal** (audited).
+2. On the PC, as administrator: `eam-agent.exe uninstall --code XXXX-XXXX-XXXX-XXXX`
+   (or `msiexec /x eam-agent-<version>.msi UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX`).
+
+---
+
+## 4. Deploy checklist (admin)
+
+**Server (office machine, Docker):**
+- [ ] `cp .env.example .env`; set `EAM_ADMIN_PASSWORD`, `EAM_LAN_BIND=<server LAN IP>`, `TZ`.
+- [ ] `mkdir -p data backups && docker compose up -d --build`. Admin UI on `<LAN IP>:8080` — **never
+      port-forward it**.
+- [ ] **Back up now and keep it safe:** set `EAM_BACKUP_PASSPHRASE` (long) and `EAM_BACKUP_DIR=/backups`
+      on a volume you copy off-site; keep the passphrase *with* that copy. Settings → Backups → *Back
+      up now* once to confirm. Losing `data/` = losing every recovery key and the whole fleet.
+- [ ] **File endpoint** (for push / agent updates / rescue-to-server): forward a public port on the
+      router to `8443`; Settings → *Public file endpoint* → set the public port (and DDNS name).
+      The console warns if you are behind CGNAT. (Rescue to file.kiwi needs no port.)
+- [ ] **Broker:** for production switch from the public broker to the private EMQX
+      (`docker compose --profile private-broker`, see README) and forward `8883`.
+- [ ] Set the **policy** (Settings): heartbeat, inventory interval, offline auto-lock days,
+      silent-after days; optionally *Windows Location* and *require a one-time code for wipes*.
+- [ ] Turn on **Alerts** (Settings) and subscribe on your phone; send a test.
+
+**Agent (per PC):**
+- [ ] Enrollment tokens → create → download `eam-agent.json` (keep *Tamper protection* on).
+- [ ] Build + sign the MSI on the build host: `make package VERSION=... SIGN_PFX=... SIGN_PASS_FILE=...
+      SIGN_TIMESTAMP=http://timestamp.digicert.com` (a real OV/EV certificate, or Defender flags it).
+- [ ] Install: `msiexec /i eam-agent-<version>.msi CONFIG=C:\path\eam-agent.json /qn` (GPO/Intune/RMM).
+- [ ] Console → Enrollments → **Approve**. Confirm inventory, TPM and BitLocker appear.
+
+**Before trusting it on the real fleet:**
+- [ ] On **one spare laptop** with a real TPM + Secure Boot, run a full drill: enable BitLocker,
+      lock.recovery → type the key → unlock, then crypto-erase. Confirm the recovery screen shows your
+      lost-device message and the escrowed key works.
+- [ ] Rotate server keys once (Settings → Server identity) and confirm the device stays online.
+
+## 5. Admin quick commands
+
+```bash
+# Backup / restore (restore into an EMPTY data dir, server stopped)
+docker compose exec eam-server python -m eam_server backup  --out /backups/manual.eamb
+docker compose exec eam-server python -m eam_server restore --in /backups/manual.eamb
+# New server key generation (devices switch at their next hello)
+docker compose exec eam-server python -m eam_server rotate-keys
+# New enrollment token
+docker compose exec eam-server python -m eam_server create-token --label office --out /data/agent.json
+```
+
+---
+
+# 中文
+
+## 1. 设备丢失或被盗（服务台）
+
+在控制台按主机名 / 用户 / 序列号找到该设备。
+
+1. **标记为丢失** —— 设备页「标记为丢失」。列表中变红；若设备长时间离线，代理还会按策略自动锁定。
+2. **（可选）先抢救文件** —— 「数据与擦除 → 抢救的文件」（或「文件」页签选择文件夹）。设备打包成带密码的
+   ZIP 上传到 file.kiwi 或本服务器，用「显示链接和密码」下载。务必在加密擦除**之前**做，擦除不可恢复。
+3. **锁定** —— 「丢失模式…」按顺序执行：注销并禁用本地账户，然后强制进入 BitLocker 恢复界面并重启。可先勾
+   选「模拟运行」预览。此后只有你持有 48 位恢复密钥。
+4. **或擦除**（仅管理员，需输入主机名确认；若启用一次性验证码，还需填入告警中收到的验证码）：
+   - **加密擦除** —— 数秒完成，磁盘仍以无人知晓的密钥加密（需已启用 BitLocker）。服务器随后销毁其恢复密钥
+     副本，**不可恢复**，请先抢救文件。
+   - **恢复出厂（MDM）** —— Windows 擦除并重装（30–90 分钟）。
+   - **选择性擦除** —— 仅删除指定文件夹，设备仍可用。
+
+## 2. 恢复设备（找回 / 误报）
+
+仅做过**丢失模式 / OS 锁定**（未擦除）：
+
+1. 设备页「标记为找回」并发送「解锁」。设备下次连接时自动重新启用账户、恢复登录提示、重新添加 TPM 保护器并
+   轮换恢复密钥。
+
+设备**卡在蓝色 BitLocker 恢复界面**：
+
+1. 设备页 → 「BitLocker」页签 → 找到该卷的恢复密钥 → 「查看」（会被审计）。
+2. 将 48 位密钥读给用户，在恢复界面输入并回车。界面**空闲约 1 分钟会自动关机**——若关机，重新开机再读一遍。
+3. Windows 启动后代理上线，发送「解锁」以恢复 TPM 启动并轮换已泄露的密钥（旧密钥标记为「已被取代」）。
+
+## 3. 从电脑上卸载代理
+
+代理有防篡改保护，本地管理员无法停止或删除。合法卸载：
+
+1. 设备页 → 「概览 → 卸载码 → 查看」（会被审计）。
+2. 在电脑上以管理员运行：`eam-agent.exe uninstall --code XXXX-XXXX-XXXX-XXXX`
+   （或 `msiexec /x eam-agent-<版本>.msi UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX`）。
+
+## 4. 部署清单（管理员）
+
+**服务器（办公机，Docker）：**
+- [ ] `cp .env.example .env`；设置 `EAM_ADMIN_PASSWORD`、`EAM_LAN_BIND=<服务器内网 IP>`、`TZ`。
+- [ ] `mkdir -p data backups && docker compose up -d --build`。管理界面在 `<内网 IP>:8080`——**切勿在路由器上转发**。
+- [ ] **立即备份并妥善保存：** 设置较长的 `EAM_BACKUP_PASSPHRASE` 和 `EAM_BACKUP_DIR=/backups`（指向会复制到异地
+      的卷），口令与该副本一起保管。设置 → 备份 → 「立即备份」确认一次。丢失 `data/` = 丢失所有恢复密钥和整个设备群。
+- [ ] **文件端点**（推送 / 代理更新 / 抢救到服务器）：在路由器上把公网端口转发到 `8443`；设置 →「公网文件端点」
+      填写公网端口（和 DDNS）。若处于运营商级 NAT（CGNAT）控制台会提示。（抢救到 file.kiwi 无需端口。）
+- [ ] **Broker：** 生产环境请从公共 broker 切换到私有 EMQX（`docker compose --profile private-broker`，见 README），
+      并转发 `8883`。
+- [ ] 设置**策略**：心跳、清单间隔、离线自动锁定天数、失联天数；可选「Windows 定位」和「擦除需要一次性验证码」。
+- [ ] 开启**告警**并在手机上订阅，发送测试。
+
+**代理（每台电脑）：**
+- [ ] 注册令牌 → 创建 → 下载 `eam-agent.json`（保持「防篡改保护」开启）。
+- [ ] 在构建机上构建并签名 MSI：`make package VERSION=... SIGN_PFX=... SIGN_PASS_FILE=... SIGN_TIMESTAMP=...`
+      （使用正式 OV/EV 证书，否则会被 Defender 拦截）。
+- [ ] 安装：`msiexec /i eam-agent-<版本>.msi CONFIG=C:\path\eam-agent.json /qn`（GPO/Intune/RMM）。
+- [ ] 控制台 → 注册审批 → **批准**。确认清单、TPM 和 BitLocker 已显示。
+
+**在正式用于设备群之前：**
+- [ ] 在**一台备用笔记本**（带真实 TPM + Secure Boot）上完整演练：启用 BitLocker、恢复锁定→输入密钥→解锁，再做
+      加密擦除。确认恢复界面显示你的丢失提示、托管密钥可用。
+- [ ] 轮换一次服务器密钥（设置 → 服务器身份），确认设备保持在线。
