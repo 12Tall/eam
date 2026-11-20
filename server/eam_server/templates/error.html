@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>{{ code }}</h1>
+  <p>{{ t('error.' ~ code) }}</p>
+  {% if detail and detail not in ('Not Found',) %}<p class="muted">{{ detail }}</p>{% endif %}
+  <p><a href="/devices">← {{ t('nav.devices') }}</a></p>
+</div>
+{% endblock %}

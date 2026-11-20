@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ t('login.title') }}{% endblock %}
+{% block content %}
+<div class="login">
+  <div class="card">
+    <h1><span class="logo">◆</span> WDGA EAM</h1>
+    <p class="muted">{{ t('login.subtitle') }}</p>
+    {% if error %}<p class="alert bad">{{ t('login.error') }}</p>{% endif %}
+    <form method="post" action="/login" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>{{ t('login.username') }}<input name="username" autocomplete="username" required autofocus></label>
+      <label>{{ t('login.password') }}<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">{{ t('login.submit') }}</button>
+    </form>
+    <p class="langs center">{% for code, name in LANGS.items() %}<a href="/lang/{{ code }}" class="{{ 'on' if code == lang }}">{{ name }}</a>{% endfor %}</p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% set open = cmd and cmd.status in ('queued', 'sent', 'acked') %}
+<div id="fs" {% if open %}hx-get="/devices/{{ dev_id }}/fs/{{ cmd.id }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <form class="row wrap" hx-post="/devices/{{ dev_id }}/fs" hx-target="#fs" hx-swap="outerHTML">
+    <label class="grow">{{ t('fs.path') }}<input name="path" value="{{ (listing or {}).get('path', path) }}" class="mono" placeholder="{{ t('fs.roots') }}"></label>
+    <button>{{ t('fs.open') }}</button>
+    {% if listing and listing.get('path') %}<button type="button" hx-post="/devices/{{ dev_id }}/fs" hx-vals='{{ {"path": listing.get("parent", "")}|tojson }}' hx-target="#fs" hx-swap="outerHTML">↑ {{ t('fs.up') }}</button>{% endif %}
+  </form>
+  {% if open %}
+  <p class="muted">{{ t('fs.waiting') }} <span class="pill warn">{{ t('cmdstatus.' ~ cmd.status) }}</span></p>
+  {% elif error %}
+  <p class="alert bad small">{{ error }}</p>
+  {% elif listing %}
+  <form method="post" action="/devices/{{ dev_id }}/rescue">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <table class="grid"><thead><tr><th><input type="checkbox" title="{{ t('fs.select_all') }}" onclick="this.closest('table').querySelectorAll('tbody input[type=checkbox]').forEach(x => x.checked = this.checked)"></th>
+      <th>{{ t('fs.name') }}</th><th>{{ t('hw.size') }}</th><th>{{ t('fs.modified') }}</th><th></th></tr></thead><tbody>
+    {% for e in listing.get('entries') or [] %}
+    <tr><td><input type="checkbox" name="paths" value="{{ e.path }}"></td>
+      <td>{% if e.dir %}<a href="#" hx-post="/devices/{{ dev_id }}/fs" hx-vals='{{ {"path": e.path}|tojson }}' hx-target="#fs" hx-swap="outerHTML">📁 {{ e.name }}</a>{% else %}{{ e.name }}{% endif %}</td>
+      <td class="small nowrap">{{ '' if e.dir else e.size|bytes }}</td>
+      <td class="small nowrap">{{ e.mtime|dt }}</td>
+      <td class="small muted">{% if e.hidden %}H{% endif %}{% if e.system %}S{% endif %}{% if e.link %}↪{% endif %}{% if e.error %} <span class="bad-text">{{ e.error }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">{{ t('fs.empty') }}</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="muted small">{{ t('fs.count', shown=(listing.get('entries') or [])|length, total=listing.get('total', 0)) }}
+      {% if listing.get('more') %}<button type="button" class="small" hx-post="/devices/{{ dev_id }}/fs" hx-vals='{{ {"path": listing.get("path", ""), "offset": listing.get("offset", 0) + (listing.get("entries") or [])|length}|tojson }}' hx-target="#fs" hx-swap="outerHTML">{{ t('fs.next') }} →</button>{% endif %}</p>
+    {% if listing.get('path') %}
+    <div class="row wrap">
+      <label>{{ t('rescue.target') }}<select name="target"><option value="filekiwi">{{ t('rescue.target.filekiwi') }}</option><option value="server">{{ t('rescue.target.server') }}</option></select></label>
+      <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+      <button class="primary">{{ t('fs.rescue_selected') }}</button>
+    </div>
+    {% endif %}
+  </form>
+  {% endif %}
+</div>

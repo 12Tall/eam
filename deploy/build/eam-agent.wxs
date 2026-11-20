@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WDGA EAM agent installer (built on Linux with wixl: `make msi`).
+
+    msiexec /i eam-agent.msi CONFIG=C:\full\path\eam-agent.json /qn
+    msiexec /x eam-agent.msi UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX /qn     (tamper-protected agents)
+
+  The MSI places eam-agent.exe in Program Files and runs `eam-agent.exe install` / `uninstall` as
+  SYSTEM. With tamper protection a removal without the device's uninstall code fails and the MSI
+  rolls back, so msiexec is not a way around the code. Agent updates go through the console
+  (agent.update), not through MSI upgrades.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="WDGA EAM Agent" Language="1033" Version="$(var.Version)" Manufacturer="WDGA"
+           UpgradeCode="b67924f8-495b-4ff0-89b6-13ccbd6a97be">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"
+             Description="WDGA Endpoint Asset Management agent" Comments="Runs as the WdgaEAM service"/>
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes"/>
+
+    <Property Id="CONFIG" Secure="yes"/>
+    <Property Id="UNINSTALLCODE" Secure="yes" Hidden="yes"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPNOREPAIR" Value="1"/>
+
+    <Condition Message="Pass the agent configuration: msiexec /i eam-agent.msi CONFIG=C:\full\path\eam-agent.json">Installed OR CONFIG</Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="WdgaEAM">
+          <Component Id="AgentExe" Guid="5b426756-634d-4ca6-b73f-7d76d65c6e39" Win64="yes">
+            <File Id="EamAgentExe" Name="eam-agent.exe" Source="eam-agent.exe" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="AgentExe"/>
+    </Feature>
+
+    <CustomAction Id="InstallService" FileKey="EamAgentExe" ExeCommand="install --config &quot;[CONFIG]&quot;"
+                  Execute="deferred" Impersonate="no" Return="check"/>
+    <CustomAction Id="UninstallService" FileKey="EamAgentExe" ExeCommand="uninstall --code &quot;[UNINSTALLCODE]&quot;"
+                  Execute="deferred" Impersonate="no" Return="check"/>
+
+    <InstallExecuteSequence>
+      <Custom Action="InstallService" After="InstallFiles">NOT Installed AND NOT REMOVE</Custom>
+      <Custom Action="UninstallService" Sequence="3450">Installed AND REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

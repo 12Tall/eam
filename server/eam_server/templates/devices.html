@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.devices') }}{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>{{ t('nav.devices') }}</h1>
+  <div class="stats">
+    <span><b>{{ (counts.get('active', 0) or 0) + (counts.get('lost', 0) or 0) }}</b> {{ t('devices.managed') }}</span>
+    <span><b class="ok-text">{{ online }}</b> {{ t('devices.online') }}</span>
+    {% if counts.get('lost') %}<span><b class="bad-text">{{ counts.get('lost') }}</b> {{ t('status.lost') }}</span>{% endif %}
+    {% if silent %}<a href="/devices?status=silent"><b class="warn-text">{{ silent|length }}</b> {{ t('silent.count') }}</a>{% endif %}
+    {% if alerts %}<a href="/devices?status=alerts"><b class="bad-text">{{ alerts|length }}</b> {{ t('alerts.count') }}</a>{% endif %}
+  </div>
+</div>
+<div class="toolbar">
+  <div class="tabs small">
+    {% for key, label in [('', 'devices.filter.managed'), ('online', 'devices.filter.online'), ('lost', 'status.lost'), ('silent', 'silent.filter'), ('alerts', 'alerts.filter'), ('retired', 'status.retired')] %}
+    <a href="/devices?status={{ key }}" class="{{ 'on' if status == key }}">{{ t(label) }}</a>
+    {% endfor %}
+  </div>
+  <form class="search" hx-get="/devices" hx-target="#devtable" hx-trigger="input changed delay:300ms from:input, submit" hx-push-url="true">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="{{ t('devices.search') }}">
+  </form>
+</div>
+<div id="devtable" class="tablewrap" hx-get="/devices?status={{ status }}&q={{ q|urlencode }}" hx-trigger="every 15s" hx-swap="innerHTML">
+{% include "_devices_table.html" %}
+</div>
+{% endblock %}

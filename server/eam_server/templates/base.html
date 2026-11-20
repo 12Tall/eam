@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t('app.name') }}{% endblock %} · WDGA EAM</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+{% if user %}
+{% set path = request.url.path %}
+<header class="top">
+  <a class="brand" href="/devices"><span class="logo">◆</span> WDGA EAM</a>
+  <nav>
+    <a href="/devices" class="{{ 'on' if path.startswith('/devices') }}">{{ t('nav.devices') }}</a>
+    <a href="/enrollments" class="{{ 'on' if path.startswith('/enrollments') }}">{{ t('nav.enrollments') }}{% if pending_count %} <span class="count">{{ pending_count }}</span>{% endif %}</a>
+    {% if role_at_least(user.role, 'admin') %}
+    <a href="/tokens" class="{{ 'on' if path.startswith('/tokens') }}">{{ t('nav.tokens') }}</a>
+    <a href="/users" class="{{ 'on' if path.startswith('/users') }}">{{ t('nav.users') }}</a>
+    <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}">{{ t('nav.audit') }}</a>
+    <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">{{ t('nav.settings') }}</a>
+    {% endif %}
+  </nav>
+  <div class="right">
+    {% if not mqtt_ok %}<span class="pill bad">{{ t('mqtt.down') }}</span>{% endif %}
+    <span class="langs">{% for code, name in LANGS.items() %}<a href="/lang/{{ code }}" class="{{ 'on' if code == lang }}">{{ name }}</a>{% endfor %}</span>
+    <span class="who">{{ user.username }} <span class="muted">· {{ t('role.' ~ user.role) }}</span></span>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkish">{{ t('nav.logout') }}</button></form>
+  </div>
+</header>
+{% endif %}
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

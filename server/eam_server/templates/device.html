@@ -1,0 +1,339 @@
+{% extends "base.html" %}
+{% block title %}{{ dev.hostname or dev.id }}{% endblock %}
+{% block content %}
+{% set can_op = role_at_least(user.role, 'operator') %}
+{% set is_admin = role_at_least(user.role, 'admin') %}
+{% set hw = inv.get('hardware') or {} %}
+{% set os = inv.get('os') or {} %}
+{% set net = inv.get('network') or {} %}
+{% set users = inv.get('users') or {} %}
+<p class="crumbs"><a href="/devices">{{ t('nav.devices') }}</a> /</p>
+<div class="pagehead">
+  <h1><span class="dot {{ 'on' if dev.online else 'off' }}"></span> {{ dev.hostname or dev.id }}
+    <span class="pill {{ {'active': 'ok', 'lost': 'bad', 'pending': 'warn', 'rejected': 'muted', 'retired': 'muted'}[dev.status] }}">{{ t('status.' ~ dev.status) }}</span>
+    {% if dev.dry_run_only %}<span class="pill warn" title="{{ t('device.dry_run_only.help') }}">{{ t('device.dry_run_only') }}</span>{% endif %}
+    {% if caps.get('is_container') %}<span class="pill muted">{{ t('device.container') }}</span>{% endif %}
+    {% if lock_state %}<span class="pill bad">{{ t('lockstate.' ~ lock_state) }}</span>{% endif %}
+    {% if alerts %}<a href="?tab=events" class="pill bad" title="{{ t('alerts.help') }}">⚠ {{ t('alerts.tamper', n=alerts) }}</a>{% endif %}
+    {% if silent %}<span class="pill warn">{{ t('silent.pill') }}</span>{% endif %}
+  </h1>
+  <div class="actions">
+    {% if dev.status == 'pending' and is_admin %}
+      <form method="post" action="/devices/{{ dev.id }}/approve"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">{{ t('enroll.approve') }}</button></form>
+      <form method="post" action="/devices/{{ dev.id }}/reject"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ t('enroll.reject') }}</button></form>
+    {% endif %}
+    {% if can_op and dev.status in ('active', 'lost') %}
+      <details class="dropdown">
+        <summary class="button danger">{{ t('lost.button') }}</summary>
+        <form method="post" action="/devices/{{ dev.id }}/lost-mode" class="card stack popover"
+              onsubmit="return this.dry_run.checked || confirm('{{ t('lost.confirm', host=dev.hostname) }}')">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <p class="small">{{ t('lost.help_bitlocker') if caps.get('bitlocker') else t('lost.help_no_bitlocker') }}</p>
+          <label>{{ t('cmd.notice') }}<input name="notice" placeholder="{{ t('cmd.notice_default') }}"></label>
+          <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+          <button class="danger">{{ t('lost.go') }}</button>
+        </form>
+      </details>
+      {% if dev.status == 'active' %}
+      <form method="post" action="/devices/{{ dev.id }}/status" onsubmit="return confirm('{{ t('device.confirm_lost') }}')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="lost"><button class="danger">{{ t('device.mark_lost') }}</button></form>
+      {% else %}
+      <form method="post" action="/devices/{{ dev.id }}/status"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="active"><button>{{ t('device.mark_found') }}</button></form>
+      {% endif %}
+      {% if is_admin %}
+      <form method="post" action="/devices/{{ dev.id }}/status" onsubmit="return confirm('{{ t('device.confirm_retire') }}')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="retired"><button>{{ t('device.retire') }}</button></form>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% if same_serial %}
+<p class="alert warn">{{ t('device.same_serial') }}
+  {% for o in same_serial %}<a href="/devices/{{ o.id }}">{{ o.hostname or o.id }} ({{ t('status.' ~ o.status) }})</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+
+<div class="tabs">
+  {% for key in ['overview', 'hardware', 'software', 'users', 'network', 'bitlocker', 'commands'] + (['files', 'data'] if is_admin else []) + ['events'] %}
+  <a href="?tab={{ key }}" class="{{ 'on' if tab == key }}">{{ t('tab.' ~ key) }}</a>
+  {% endfor %}
+</div>
+
+{% if not inv and tab not in ('commands', 'events', 'overview', 'files', 'data') %}
+<p class="empty card">{{ t('device.no_inventory') }}</p>
+{% elif tab == 'overview' %}
+<div class="cols">
+  <div class="card">
+    <h3>{{ t('device.identity') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('device.id') }}</dt><dd class="mono">{{ dev.id }}</dd>
+      <dt>{{ t('col.serial') }}</dt><dd class="mono">{{ dev.serial or '—' }}</dd>
+      <dt>{{ t('col.model') }}</dt><dd>{{ dev.manufacturer }} {{ dev.model }}</dd>
+      <dt>{{ t('col.os') }}</dt><dd>{{ dev.os_name or '—' }}</dd>
+      <dt>{{ t('col.user') }}</dt><dd>{{ dev.console_user or '—' }}</dd>
+      <dt>{{ t('col.workgroup') }}</dt><dd>{{ os.get('domain') or os.get('workgroup') or '—' }}{% if os.get('part_of_domain') %} ({{ t('device.domain_joined') }}){% endif %}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h3>{{ t('device.status') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('col.last_seen') }}</dt><dd>{{ dev.last_seen|dt }} <span class="muted">({{ ago(dev.last_seen) }})</span></dd>
+      <dt>{{ t('col.inventory_at') }}</dt><dd>{{ dev.inventory_at|dt }}</dd>
+      <dt>{{ t('col.agent') }}</dt><dd class="mono">{{ dev.agent_version or '—' }}</dd>
+      {% set loc0 = inv.get('location') or {} %}
+      <dt>{{ t('col.location') }}</dt><dd>{{ dev.geo or '—' }}{% if loc0.get('source') == 'windows' %} <span class="pill ok" title="{{ t('loc.windows_help') }}">{{ t('loc.windows', m=(loc0.get('accuracy_m') or 0)|round|int) }}</span>{% endif %}
+        {% if dev.geo_lat is not none and dev.geo_lon is not none %}<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat={{ dev.geo_lat }}&mlon={{ dev.geo_lon }}#map=11/{{ dev.geo_lat }}/{{ dev.geo_lon }}">{{ t('device.map') }} ↗</a>{% endif %}
+        <div class="muted mono">{{ dev.public_ip }}</div></dd>
+      <dt>{{ t('col.bitlocker') }}</dt><dd>{{ dev.bitlocker_summary or '—' }}</dd>
+      <dt>{{ t('device.enrolled') }}</dt><dd>{{ dev.created_at|dt }}{% if dev.approved_by %} · {{ t('device.approved_by', who=dev.approved_by) }}{% endif %}</dd>
+      {% if dev.clock_skew_s|abs > 300 %}<dt>{{ t('device.clock_skew') }}</dt><dd class="warn-text">{{ dev.clock_skew_s }} s</dd>{% endif %}
+      {% if is_admin and dev.status in ('active', 'lost') %}<dt>{{ t('device.uninstall_code') }}</dt>
+      <dd><span id="ucode"><button class="small" hx-post="/devices/{{ dev.id }}/uninstall-code" hx-target="#ucode" hx-confirm="{{ t('device.uninstall_code_confirm') }}">{{ t('bl.reveal') }}</button></span>
+        <div class="muted small">{{ t('device.uninstall_code_help') }}</div></dd>{% endif %}
+    </dl>
+  </div>
+  <div class="card">
+    <h3>{{ t('device.capabilities') }}</h3>
+    <ul class="caps">
+      {% for c in ['bitlocker', 'tpm', 'mdm_wipe'] %}
+      <li class="{{ 'ok-text' if caps.get(c) else 'muted' }}">{{ '✔' if caps.get(c) else '✖' }} {{ t('cap.' ~ c) }}</li>
+      {% endfor %}
+      <li class="muted">{{ t('cap.edition') }}: {{ caps.get('edition') or '—' }}</li>
+    </ul>
+    {% if inv.get('errors') %}<details class="small"><summary class="warn-text">{{ t('device.inventory_errors', n=inv.get('errors')|length) }}</summary><ul>{% for e in inv.get('errors') %}<li class="mono">{{ e }}</li>{% endfor %}</ul></details>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h3>{{ t('device.notes') }}</h3>
+  {% if can_op %}
+  <form method="post" action="/devices/{{ dev.id }}/notes" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="notes" rows="2">{{ dev.notes }}</textarea><button>{{ t('common.save') }}</button>
+  </form>
+  {% else %}<p>{{ dev.notes or '—' }}</p>{% endif %}
+</div>
+
+{% elif tab == 'hardware' %}
+<div class="cols">
+  <div class="card"><h3>{{ t('hw.system') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('col.model') }}</dt><dd>{{ hw.get('manufacturer') }} {{ hw.get('model') }}</dd>
+      <dt>{{ t('col.serial') }}</dt><dd class="mono">{{ hw.get('serial') }}</dd>
+      <dt>BIOS</dt><dd class="mono">{{ hw.get('bios_version') }}</dd>
+      <dt>CPU</dt><dd>{{ hw.get('cpu') }} <span class="muted">({{ hw.get('cores') }}C / {{ hw.get('logical_processors') }}T)</span></dd>
+      <dt>{{ t('hw.ram') }}</dt><dd>{{ hw.get('ram_bytes')|bytes }}</dd>
+    </dl>
+  </div>
+  <div class="card"><h3>{{ t('hw.os') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('col.os') }}</dt><dd>{{ os.get('caption') }} {{ os.get('display_version') }}</dd>
+      <dt>{{ t('hw.build') }}</dt><dd class="mono">{{ os.get('build') }} · {{ os.get('arch') }}</dd>
+      <dt>{{ t('hw.edition') }}</dt><dd>{{ os.get('edition') }}</dd>
+      <dt>{{ t('hw.installed') }}</dt><dd>{{ os.get('install_date')|dt }}</dd>
+      <dt>{{ t('hw.last_boot') }}</dt><dd>{{ os.get('last_boot')|dt }}</dd>
+    </dl>
+  </div>
+</div>
+<div class="card"><h3>{{ t('hw.disks') }}</h3>
+  <table class="grid"><thead><tr><th>{{ t('col.model') }}</th><th>{{ t('hw.interface') }}</th><th>{{ t('hw.size') }}</th><th>{{ t('col.serial') }}</th></tr></thead><tbody>
+  {% for d in hw.get('disks') or [] %}<tr><td>{{ d.model }}</td><td>{{ d.interface }}</td><td>{{ d.size_bytes|bytes }}</td><td class="mono small">{{ d.serial }}</td></tr>{% endfor %}
+  </tbody></table>
+  <table class="grid"><thead><tr><th>{{ t('hw.volume') }}</th><th>FS</th><th>{{ t('hw.size') }}</th><th>{{ t('hw.free') }}</th></tr></thead><tbody>
+  {% for d in hw.get('logical_disks') or [] %}<tr><td>{{ d.name }}</td><td>{{ d.fs }}</td><td>{{ d.size_bytes|bytes }}</td><td>{{ d.free_bytes|bytes }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card"><h3>{{ t('hw.hotfixes') }} ({{ (os.get('hotfixes') or [])|length }})</h3>
+  <p class="small mono">{% for h in os.get('hotfixes') or [] %}{{ h.id }}{% if h.installed_on %} <span class="muted">({{ h.installed_on }})</span>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+</div>
+
+{% elif tab == 'software' %}
+{% set sw = inv.get('software') or [] %}
+<div class="card">
+  <div class="toolbar"><h3>{{ t('tab.software') }} ({{ sw|length }})</h3>
+    <input type="search" placeholder="{{ t('common.filter') }}" oninput="const q=this.value.toLowerCase();document.querySelectorAll('#sw tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))"></div>
+  <table class="grid" id="sw"><thead><tr><th>{{ t('sw.name') }}</th><th>{{ t('sw.version') }}</th><th>{{ t('sw.publisher') }}</th><th>{{ t('sw.installed') }}</th><th>{{ t('sw.scope') }}</th></tr></thead><tbody>
+  {% for s in sw %}<tr><td>{{ s.name }}</td><td class="mono small">{{ s.version }}</td><td class="small">{{ s.publisher }}</td><td class="small">{{ s.install_date }}</td><td class="small muted">{{ s.scope }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% elif tab == 'users' %}
+<div class="card"><h3>{{ t('users.console') }}</h3><p>{{ users.get('console_user') or '—' }}</p></div>
+<div class="card"><h3>{{ t('users.local') }}</h3>
+  <table class="grid"><thead><tr><th>{{ t('login.username') }}</th><th>{{ t('users.fullname') }}</th><th>{{ t('users.state') }}</th><th>{{ t('users.last_logon') }}</th><th>SID</th></tr></thead><tbody>
+  {% for u in users.get('local') or [] %}<tr><td>{{ u.name }}</td><td>{{ u.full_name }}</td><td>{% if u.disabled %}<span class="muted">{{ t('users.disabled') }}</span>{% else %}<span class="ok-text">{{ t('users.enabled') }}</span>{% endif %}</td><td>{{ u.last_logon|dt }}</td><td class="mono small muted">{{ u.sid }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% elif tab == 'network' %}
+<div class="cols">
+  <div class="card"><h3>{{ t('net.internet') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('net.public_ip') }}</dt><dd class="mono">{{ net.get('public_ip') or '—' }}</dd>
+      <dt>Wi-Fi SSID</dt><dd>{{ net.get('ssid') or '—' }}</dd>
+      {% set loc = inv.get('location') or {} %}
+      <dt>{{ t('col.location') }}</dt><dd>{{ dev.geo or '—' }} <span class="muted small">({{ t('net.source') }}: {{ loc.get('source') or '—' }}{% if loc.get('org') %}, {{ loc.get('org') }}{% endif %})</span></dd>
+    </dl>
+  </div>
+</div>
+<div class="card"><h3>{{ t('net.adapters') }}</h3>
+  <table class="grid"><thead><tr><th>{{ t('net.adapter') }}</th><th>MAC</th><th>IP</th><th>{{ t('net.gateway') }}</th><th>DNS</th><th>DHCP</th></tr></thead><tbody>
+  {% for a in net.get('adapters') or [] %}<tr><td>{{ a.description }}</td><td class="mono small">{{ a.mac }}</td><td class="mono small">{{ (a.ips or [])|join(', ') }}</td><td class="mono small">{{ (a.gateways or [])|join(', ') }}</td><td class="mono small">{{ (a.dns or [])|join(', ') }}</td><td>{{ '✔' if a.dhcp }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% elif tab == 'bitlocker' %}
+{% set tpm = inv.get('tpm') %}
+<div class="cols">
+  <div class="card"><h3>TPM</h3>
+    {% if tpm %}<dl class="kv"><dt>{{ t('bl.present') }}</dt><dd>{{ '✔' if tpm.present else '✖' }}</dd><dt>{{ t('bl.ready') }}</dt><dd>{{ '✔' if tpm.ready else '✖' }}</dd><dt>{{ t('bl.spec') }}</dt><dd>{{ tpm.spec_version }}</dd><dt>{{ t('bl.vendor') }}</dt><dd>{{ tpm.manufacturer }}</dd></dl>
+    {% else %}<p class="muted">{{ t('bl.no_tpm') }}</p>{% endif %}
+  </div>
+</div>
+<div class="card"><h3>{{ t('bl.volumes') }}</h3>
+  <table class="grid"><thead><tr><th>{{ t('hw.volume') }}</th><th>{{ t('bl.type') }}</th><th>{{ t('bl.status') }}</th><th>{{ t('bl.protection') }}</th><th>{{ t('bl.method') }}</th><th>{{ t('bl.protectors') }}</th></tr></thead><tbody>
+  {% for v in inv.get('bitlocker') or [] %}<tr><td><b>{{ v.mount }}</b></td><td class="small">{{ v.volume_type }}</td><td>{{ v.volume_status }} <span class="muted">{{ (v.encryption_percentage or 0)|round|int }}%</span></td>
+    <td class="{{ 'ok-text' if v.protection_status == 'On' else 'warn-text' }}">{{ v.protection_status }}</td><td class="small">{{ v.encryption_method }}</td>
+    <td class="small">{% for p in v.protectors or [] %}<div>{{ p.type }} <span class="mono muted">{{ p.id }}</span></div>{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">{{ t('bl.none') }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card"><h3>{{ t('bl.escrowed') }}</h3>
+  <p class="muted small">{{ t('bl.escrow_help') }}</p>
+  <table class="grid"><thead><tr><th>{{ t('hw.volume') }}</th><th>{{ t('bl.protector_id') }}</th><th>{{ t('bl.escrowed_at') }}</th><th>{{ t('bl.state') }}</th><th>{{ t('bl.recovery_password') }}</th></tr></thead><tbody>
+  {% for k in rkeys %}<tr class="{{ 'muted' if k.superseded_at }}"><td>{{ k.mount }}</td><td class="mono small">{{ k.protector_id }}</td><td class="small">{{ k.created_at|dt }}</td>
+    <td class="small">{% if k.destroyed_at %}{{ t('bl.destroyed') }}{% elif k.superseded_at %}{{ t('bl.superseded') }}{% else %}<span class="ok-text">{{ t('bl.current') }}</span>{% endif %}{% if k.reveal_count %} · {{ t('bl.revealed', n=k.reveal_count) }}{% endif %}</td>
+    <td>{% if k.destroyed_at %}—{% elif is_admin %}<span id="rk{{ k.id }}"><button class="small" hx-post="/recovery-keys/{{ k.id }}/reveal" hx-target="#rk{{ k.id }}" hx-confirm="{{ t('bl.reveal_confirm') }}">{{ t('bl.reveal') }}</button></span>{% else %}<span class="muted">{{ t('bl.admin_only') }}</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="empty">{{ t('bl.no_keys') }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% elif tab == 'commands' %}
+{% if can_op and dev.status in ('active', 'lost') %}
+<div class="card">
+  <h3>{{ t('cmd.send') }}</h3>
+  {% if dev.dry_run_only %}<p class="alert warn small">{{ t('device.dry_run_only.help') }}</p>{% endif %}
+  <form class="row wrap" id="cmdform" hx-post="/devices/{{ dev.id }}/command" hx-target="#cmds" hx-swap="outerHTML"
+        hx-on::confirm="if (this.dry_run.checked || !CHANGING.includes(this.action.value)) return;
+                        event.preventDefault();
+                        if (confirm('{{ t('cmd.confirm_real', host=dev.hostname) }}'.replace('%s', this.action.options[this.action.selectedIndex].text))) event.detail.issueRequest(true);">
+    <label>{{ t('cmd.action') }}
+      <select name="action" onchange="cmdFields(this.form)">
+        {% for a in FORM_ACTIONS if role_at_least(user.role, ACTION_ROLES[a]) %}<option value="{{ a }}">{{ t('action.' ~ a) }}</option>{% endfor %}
+      </select></label>
+    <label data-for="message.show">{{ t('cmd.title') }}<input name="title" placeholder="IT notice"></label>
+    <label data-for="message.show lock.os lock.recovery">{{ t('cmd.text') }}<input name="text" size="40" placeholder="{{ t('cmd.notice_default') }}"></label>
+    <label data-for="bitlocker.enable">{{ t('cmd.method') }}<select name="method">{% for m in ENCRYPTION_METHODS %}<option>{{ m }}</option>{% endfor %}</select></label>
+    <label class="check" data-for="bitlocker.enable"><input type="checkbox" name="used_space_only" value="true" checked> {{ t('cmd.used_space_only') }}</label>
+    <label class="check" data-for="lock.recovery"><input type="checkbox" name="reboot" value="true" checked> {{ t('cmd.reboot') }}</label>
+    <label data-for="script.run">{{ t('script.shell') }}<select name="shell">{% for sh in SCRIPT_SHELLS %}<option value="{{ sh }}">{{ t('script.shell.' ~ sh) }}</option>{% endfor %}</select></label>
+    <label data-for="script.run">{{ t('script.timeout') }}<input type="number" name="timeout_s" value="300" min="10" max="3600"></label>
+    <label data-for="script.run" class="wide">{{ t('script.script') }}<textarea name="script" rows="8" class="mono" spellcheck="false" placeholder="Get-Service | Where-Object Status -eq Running | Select-Object -First 5"></textarea></label>
+    <label class="check" data-dry><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+    <button class="primary">{{ t('cmd.queue') }}</button>
+  </form>
+  <p class="muted small">{{ t('cmd.queue_help') }} {{ t('cmd.phase_note') }}</p>
+  <script>
+    const CHANGING = {{ CHANGING_ACTIONS|list|tojson }};
+    function cmdFields(f) {
+      const a = f.action.value;
+      f.querySelectorAll('[data-for]').forEach(el => el.hidden = !el.dataset.for.split(' ').includes(a));
+      f.querySelector('[data-dry]').hidden = !CHANGING.includes(a);
+    }
+    cmdFields(document.getElementById('cmdform'));
+  </script>
+</div>
+{% endif %}
+{% include "_commands.html" %}
+
+{% elif tab == 'files' and is_admin %}
+<div class="card">
+  <h3>{{ t('fs.title') }}</h3>
+  <p class="muted small">{{ t('fs.help') }}</p>
+  {% if not dev.online %}<p class="alert warn small">{{ t('fs.offline') }}</p>{% endif %}
+  <div id="fs" hx-post="/devices/{{ dev.id }}/fs" hx-trigger="load" hx-vals='{"path": ""}' hx-swap="outerHTML"><p class="muted">{{ t('fs.loading') }}</p></div>
+</div>
+
+{% elif tab == 'data' and is_admin %}
+{% if not endpoint %}<p class="alert warn small">{{ t('data.no_endpoint') }} <a href="/settings#endpoint">{{ t('nav.settings') }} →</a></p>{% endif %}
+<div class="card">
+  <h3>{{ t('rescue.title') }}</h3>
+  <p class="muted small">{{ t('rescue.help') }}</p>
+  <table class="grid"><thead><tr><th>{{ t('col.time') }}</th><th>{{ t('rescue.target') }}</th><th>{{ t('cmd.status') }}</th><th>{{ t('rescue.content') }}</th><th>{{ t('rescue.available') }}</th><th></th></tr></thead><tbody>
+  {% for r in rescues %}{% set rpaths = r.paths|fromjson %}
+  <tr><td class="small">{{ r.created_at|dt }}<div class="muted">{{ r.created_by }}</div></td>
+    <td>{{ t('rescue.target.' ~ r.target) }}</td>
+    <td><span class="pill {{ {'uploaded': 'ok', 'failed': 'bad'}.get(r.status, 'warn') }}">{{ t('rescue.status.' ~ r.status) }}</span>{% if r.error %}<div class="bad-text small">{{ r.error }}</div>{% endif %}</td>
+    <td class="small">{% if r.files %}{{ t('rescue.files', n=r.files) }} · {{ r.size|bytes }}{% endif %}<details><summary>{{ rpaths|length }} {{ t('rescue.paths') }}</summary><div class="mono">{% for x in rpaths %}{{ x }}<br>{% endfor %}</div></details></td>
+    <td class="small">{% if r.target == 'filekiwi' and r.free_until %}{% set left = secs_until(r.free_until) %}
+        {% if left > 0 %}<span class="{{ 'warn-text' if left < 4 * 3600 else '' }}">{{ t('rescue.hours_left', h=(left // 3600)|int, m=((left % 3600) // 60)|int) }}</span>{% else %}<span class="muted">{{ t('rescue.expired') }}</span>{% endif %}
+      {% elif r.target == 'server' and r.blob_id %}{{ t('rescue.on_server') }}{% else %}—{% endif %}</td>
+    <td class="nowrap">{% if r.status == 'uploaded' %}<span id="rs{{ r.id }}"><button class="small" hx-post="/rescues/{{ r.id }}/reveal" hx-target="#rs{{ r.id }}" hx-confirm="{{ t('rescue.reveal_confirm') }}">{{ t('rescue.reveal') }}</button></span>
+      {% if r.blob_id %}<a class="button small" href="/rescues/{{ r.id }}/download">{{ t('rescue.download') }}</a>{% endif %}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">{{ t('rescue.none') }}</td></tr>{% endfor %}
+  </tbody></table>
+  <details class="small"><summary>{{ t('rescue.manual') }}</summary>
+    <form method="post" action="/devices/{{ dev.id }}/rescue" class="row wrap">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="wide">{{ t('rescue.paths_label') }}<textarea name="extra_paths" rows="3" class="mono" placeholder="C:\Users\alice\Documents"></textarea></label>
+      <label>{{ t('rescue.target') }}<select name="target"><option value="filekiwi">{{ t('rescue.target.filekiwi') }}</option><option value="server">{{ t('rescue.target.server') }}</option></select></label>
+      <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+      <button class="primary">{{ t('rescue.start') }}</button>
+    </form>
+  </details>
+</div>
+<div class="cols">
+  <div class="card"><h3>{{ t('push.title') }}</h3>
+    <form method="post" action="/devices/{{ dev.id }}/push" enctype="multipart/form-data" class="stack"
+          onsubmit="return this.dry_run.checked || confirm('{{ t('push.confirm', host=dev.hostname) }}')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ t('push.file') }}<input type="file" name="file" required></label>
+      <label>{{ t('push.dest') }}<input name="dest" required class="mono" placeholder="C:\Users\Public\Desktop\"></label>
+      <p class="muted small">{{ t('push.dest_help') }}</p>
+      <label class="check"><input type="checkbox" name="overwrite" value="true"> {{ t('push.overwrite') }}</label>
+      <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+      <button class="primary">{{ t('push.go') }}</button>
+    </form>
+  </div>
+  <div class="card"><h3>{{ t('update.title') }}</h3>
+    <p class="small">{{ t('update.current') }}: <span class="mono">{{ dev.agent_version or '—' }}</span></p>
+    {% if builds %}
+    <form method="post" action="/devices/{{ dev.id }}/update" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ t('update.build') }}<select name="build_id">{% for b in builds %}<option value="{{ b.id }}">{{ b.version }} · {{ b.size|bytes }} · {{ b.created_at|dt }}</option>{% endfor %}</select></label>
+      <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+      <button class="primary">{{ t('update.go') }}</button>
+    </form>
+    {% else %}<p class="muted small">{{ t('update.no_builds') }} <a href="/settings#builds">{{ t('nav.settings') }} →</a></p>{% endif %}
+  </div>
+</div>
+<div class="card danger-zone">
+  <h3 class="bad-text">{{ t('wipe.title') }}</h3>
+  <p class="small">{{ t('wipe.help') }}</p>
+  {% for w in ['wipe.crypto', 'wipe.mdm', 'wipe.selective'] %}
+  <details class="wipe"><summary><b>{{ t('action.' ~ w) }}</b> <span class="muted small">{{ t(w ~ '.summary') }}</span></summary>
+    <form class="stack" hx-post="/devices/{{ dev.id }}/command" hx-target="#cmds" hx-swap="outerHTML"
+          hx-on::confirm="if (this.dry_run.checked) return; event.preventDefault();
+                          if (confirm('{{ t('wipe.confirm', host=dev.hostname or dev.id) }}')) event.detail.issueRequest(true);">
+      <input type="hidden" name="action" value="{{ w }}">
+      <p class="small">{{ t(w ~ '.help') }}</p>
+      {% if w == 'wipe.crypto' and not caps.get('bitlocker') %}<p class="alert warn small">{{ t('wipe.crypto.no_bitlocker') }}</p>{% endif %}
+      {% if w == 'wipe.mdm' and not caps.get('mdm_wipe') %}<p class="alert warn small">{{ t('wipe.mdm.unavailable') }}</p>{% endif %}
+      {% if w == 'wipe.selective' %}
+      <label>{{ t('wipe.paths') }}<textarea name="paths" rows="3" class="mono" placeholder="C:\Users\*\Documents&#10;C:\Users\*\Desktop"></textarea></label>
+      <label class="check"><input type="checkbox" name="overwrite" value="true" checked> {{ t('wipe.overwrite') }}</label>
+      {% endif %}
+      <label>{{ t('wipe.type_host', host=dev.hostname or dev.id) }}<input name="confirm" autocomplete="off" class="mono"></label>
+      <label class="check"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+      <button class="danger">{{ t('action.' ~ w) }}</button>
+    </form>
+  </details>
+  {% endfor %}
+</div>
+{% include "_commands.html" %}
+
+{% elif tab == 'events' %}
+<div class="card">
+  <table class="grid"><thead><tr><th>{{ t('col.time') }}</th><th>{{ t('col.event') }}</th><th>{{ t('col.detail') }}</th></tr></thead><tbody>
+  {% for e in events %}<tr class="{{ 'lostrow' if is_tamper(e.kind) }}"><td class="small">{{ e.ts|dt }}</td><td>{% if is_tamper(e.kind) %}⚠ {% endif %}{{ e.kind }}</td><td class="mono small">{{ e.detail }}</td></tr>
+  {% else %}<tr><td colspan="3" class="empty">—</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+{% endblock %}

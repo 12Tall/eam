@@ -1,0 +1,21 @@
+# build output
+dist/
+# generated test TLS material
+deploy/tls/
+# runtime data — contains private keys and the KEK, never commit
+data/
+eam-data/
+*.db
+*.db-wal
+*.db-shm
+.env
+# python
+__pycache__/
+*.pyc
+server/.venv/
+.pytest_cache/
+
+# dedicated Windows test VM (disk, shared folder, test CA)
+.vm/
+deploy/sign/
+deploy/emqx/emqx.conf

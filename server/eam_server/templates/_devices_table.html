@@ -1,0 +1,26 @@
+<table class="grid">
+  <thead><tr>
+    <th></th><th>{{ t('col.hostname') }}</th><th>{{ t('col.user') }}</th><th>{{ t('col.os') }}</th>
+    <th>{{ t('col.bitlocker') }}</th><th>{{ t('col.location') }}</th><th>{{ t('col.agent') }}</th><th>{{ t('col.last_seen') }}</th>
+  </tr></thead>
+  <tbody>
+  {% for d in devices %}
+  <tr class="{{ 'lostrow' if d.status == 'lost' }}">
+    <td><span class="dot {{ 'on' if d.online else 'off' }}" title="{{ t('devices.online') if d.online else t('devices.offline') }}"></span></td>
+    <td><a href="/devices/{{ d.id }}"><b>{{ d.hostname or d.id }}</b></a>
+      {% if d.status == 'lost' %}<span class="pill bad">{{ t('status.lost') }}</span>{% endif %}
+      {% if alerts and alerts.get(d.id) %}<span class="pill bad" title="{{ t('alerts.help') }}">⚠ {{ t('alerts.tamper', n=alerts.get(d.id)) }}</span>{% endif %}
+      {% if silent and d.id in silent %}<span class="pill warn" title="{{ t('silent.help', n=silent_days) }}">{{ t('silent.pill') }}</span>{% endif %}
+      <div class="muted small mono">{{ d.serial }}</div></td>
+    <td>{{ d.console_user or '—' }}</td>
+    <td class="small">{{ d.os_name or '—' }}</td>
+    <td class="small">{% if d.bitlocker_summary %}{% for part in d.bitlocker_summary.split('; ') %}<div class="{{ 'ok-text' if '/On' in part else 'warn-text' }}">{{ part }}</div>{% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="small">{{ d.geo or '—' }}<div class="muted mono">{{ d.public_ip }}</div></td>
+    <td class="small mono">{{ d.agent_version or '—' }}</td>
+    <td class="small" title="{{ d.last_seen|dt }}">{{ ago(d.last_seen) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="empty">{{ t('devices.none') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

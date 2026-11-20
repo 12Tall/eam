@@ -1,0 +1,57 @@
+# WDGA EAM server (office server, behind NAT).
+#   cp .env.example .env   # set EAM_ADMIN_PASSWORD and EAM_LAN_BIND
+#   mkdir -p data && docker compose up -d --build
+# Local TLS test broker instead of the public one (make dev-certs first):
+#   EAM_BROKER_URL=mqtts://mosquitto:8883 EAM_BROKER_CA=/tls/ca.crt docker compose --profile local-broker up -d
+services:
+  eam-server:
+    build: ./server
+    image: wdga-eam-server:0.4.0
+    restart: unless-stopped
+    user: "${EAM_UID:-1000}:${EAM_GID:-1000}"
+    environment:
+      EAM_BROKER_URL: ${EAM_BROKER_URL:-mqtts://broker.emqx.io:8883}
+      EAM_AGENT_BROKER_URL: ${EAM_AGENT_BROKER_URL:-}
+      EAM_BROKER_CA: ${EAM_BROKER_CA:-}
+      EAM_BROKER_USERNAME: ${EAM_BROKER_USERNAME:-}
+      EAM_BROKER_PASSWORD: ${EAM_BROKER_PASSWORD:-}
+      EAM_BROKER_HOOK_SECRET: ${EAM_BROKER_HOOK_SECRET:-}
+      EAM_AGENT_BROKER_AUTH: ${EAM_AGENT_BROKER_AUTH:-}
+      EAM_ADMIN_USER: ${EAM_ADMIN_USER:-admin}
+      EAM_ADMIN_PASSWORD: ${EAM_ADMIN_PASSWORD:?set EAM_ADMIN_PASSWORD in .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data:/data
+      - ./deploy/tls:/tls:ro          # only needed for a private-CA broker (make dev-certs)
+      # Public file endpoint (pushes, agent updates, rescue uploads). UPnP detection of the router's
+      # WAN address needs host networking; with bridged Docker only the public IP is detected.
+      EAM_ENDPOINT_PORT: "8443"
+      EAM_MAX_UPLOAD_MB: ${EAM_MAX_UPLOAD_MB:-4096}
+    ports:
+      # Admin UI: bind to the server's LAN address only. Never port-forward 8080 on the router.
+      - "${EAM_LAN_BIND:-127.0.0.1}:8080:8080"
+      # File endpoint: forward <public port> on the router to this host's 8443 (Settings → Public file endpoint).
+      - "${EAM_ENDPOINT_PUBLISH:-0.0.0.0}:8443:8443"
+
+  # Private broker (production): python scripts/emqx_conf.py --hook-url http://eam-server:8080 \
+  #   --secret-file data/broker-hook.secret; set EAM_BROKER_URL=mqtts://emqx:8883, EAM_BROKER_USERNAME/PASSWORD,
+  #   EAM_BROKER_HOOK_SECRET=<that secret>, EAM_AGENT_BROKER_AUTH=eam-hmac and EAM_AGENT_BROKER_URL=mqtts://<public name>:8883
+  emqx:
+    image: emqx/emqx:5.8.6
+    profiles: ["private-broker"]
+    restart: unless-stopped
+    ports:
+      - "8883:8883"       # forward this port on the router (MQTT over TLS for the agents)
+    volumes:
+      - ./deploy/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
+      - ./deploy/tls:/tls:ro
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: ["local-broker"]
+    restart: unless-stopped
+    ports:
+      - "${EAM_LAN_BIND:-127.0.0.1}:8883:8883"
+    volumes:
+      - ./deploy/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./deploy/tls:/tls:ro

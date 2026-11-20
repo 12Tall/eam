@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.users') }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>{{ t('nav.users') }}</h1></div>
+{% if error %}<p class="alert bad">{{ t(error) }}</p>{% endif %}
+<div class="card">
+  <h3>{{ t('users.new') }}</h3>
+  <form method="post" action="/users" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('login.username') }}<input name="username" required></label>
+    <label>{{ t('login.password') }}<input name="password" type="password" minlength="10" required></label>
+    <label>{{ t('users.role') }}<select name="role">{% for r in ROLES %}<option value="{{ r }}">{{ t('role.' ~ r) }}</option>{% endfor %}</select></label>
+    <button class="primary">{{ t('common.create') }}</button>
+  </form>
+  <p class="muted small">{{ t('users.roles_help') }}</p>
+</div>
+<div class="card">
+  <table class="grid"><thead><tr><th>{{ t('login.username') }}</th><th>{{ t('users.role') }}</th><th>{{ t('users.disabled') }}</th><th>{{ t('users.new_password') }}</th><th>{{ t('users.last_login') }}</th><th></th></tr></thead><tbody>
+  {% for u in users %}
+  <tr>
+    <td><b>{{ u.username }}</b><form id="u{{ u.id }}" method="post" action="/users/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"></form></td>
+    <td><select name="role" form="u{{ u.id }}">{% for r in ROLES %}<option value="{{ r }}" {{ 'selected' if r == u.role }}>{{ t('role.' ~ r) }}</option>{% endfor %}</select></td>
+    <td><input type="checkbox" name="disabled" value="true" form="u{{ u.id }}" {{ 'checked' if u.disabled }}></td>
+    <td><input name="password" type="password" minlength="10" form="u{{ u.id }}" placeholder="{{ t('users.unchanged') }}"></td>
+    <td class="small">{{ u.last_login|dt }}</td>
+    <td><button class="small" form="u{{ u.id }}">{{ t('common.save') }}</button></td>
+  </tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

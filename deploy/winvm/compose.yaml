@@ -1,0 +1,50 @@
+# Dedicated Windows test VM for WDGA EAM (dockur/windows = Windows in QEMU/KVM inside Docker).
+# Owned by this repo only. Managed by scripts/winvm.py; data lives in ../../.vm (git-ignored).
+name: wdga-eam-winvm
+services:
+  windows:
+    image: ghcr.io/dockur/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+    container_name: wdga-eam-winvm
+    environment:
+      VERSION: "11l"          # Windows 11 Enterprise LTSC (evaluation)
+      RAM_SIZE: "4G"
+      CPU_CORES: "2"
+      DISK_SIZE: "64G"
+      DISK_FMT: "qcow2"       # allows snapshots before destructive (lock/wipe) tests
+      NETWORK: "user"         # works with rootless Docker
+      USERNAME: "eamtest"
+      PASSWORD: "${EAM_VM_PASSWORD:?run scripts/winvm.py up}"
+      AUTOLOGIN: "Y"
+      TPM: "Y"                # software TPM 2.0 (swtpm) so BitLocker/TPM protectors can be tested
+      MONITOR: "7100"         # QEMU HMP monitor inside the container (sendkey, screendump)
+    devices:
+      - /dev/kvm:/dev/kvm
+    ports:
+      - "127.0.0.1:18007:8006"     # web console
+      - "127.0.0.1:13390:3389"     # RDP
+    volumes:
+      - "${EAM_VM_ROOT:?}/storage:/storage"
+      - "${EAM_VM_ROOT:?}/shared:/shared"
+      - "./oem:/oem:ro"
+    networks:
+      eamtest:
+        ipv4_address: 172.31.250.10
+    stop_grace_period: 2m
+
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: wdga-eam-winvm-broker
+    volumes:
+      - "./mosquitto-tls.conf:/mosquitto/config/mosquitto.conf:ro"
+      - "${EAM_VM_ROOT:?}/tls:/tls:ro"
+    ports:
+      - "127.0.0.1:18883:8883"     # server on the host connects here (TLS)
+    networks:
+      eamtest:
+        ipv4_address: 172.31.250.20   # the Windows guest connects here (TLS)
+
+networks:
+  eamtest:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

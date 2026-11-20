@@ -1,0 +1,14 @@
+{% set has_open = commands|selectattr('status', 'in', ['queued', 'sent', 'acked'])|list|length > 0 %}
+<div id="cmds" class="card" {% if has_open %}hx-get="/devices/{{ dev.id }}/commands" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <h3>{{ t('cmd.history') }}</h3>
+  <table class="grid"><thead><tr><th>{{ t('col.time') }}</th><th>{{ t('cmd.action') }}</th><th>{{ t('cmd.by') }}</th><th>{{ t('cmd.status') }}</th><th>{{ t('cmd.result') }}</th><th></th></tr></thead><tbody>
+  {% for c in commands %}{% set r = c.result_obj() %}
+  <tr><td class="small">{{ c.created_at|dt }}</td>
+    <td>{{ t('action.' ~ c.action) }}{% if c.dry_run or r.get('dry_run') %} <span class="pill warn">dry-run</span>{% endif %}</td>
+    <td class="small">{{ c.created_by }}</td>
+    <td><span class="pill {{ {'succeeded': 'ok', 'failed': 'bad', 'expired': 'muted', 'cancelled': 'muted'}.get(c.status, 'warn') }}">{{ t('cmdstatus.' ~ c.status) }}</span>{% if c.attempts > 1 %} <span class="muted small">×{{ c.attempts }}</span>{% endif %}</td>
+    <td class="small">{% if r %}{% if r.get('error') %}<span class="bad-text">{{ r.get('error') }}</span>{% else %}{{ r.get('output') }}{% endif %}{% if r.get('data') %}<details><summary>data</summary><pre>{{ r.get('data')|tojson(indent=2) }}</pre></details>{% endif %}{% endif %}</td>
+    <td>{% if c.status in ('queued', 'sent', 'acked') and role_at_least(user.role, 'operator') %}<button class="small" hx-post="/commands/{{ c.id }}/cancel" hx-target="#cmds" hx-swap="outerHTML">{{ t('common.cancel') }}</button>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">{{ t('cmd.none') }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>

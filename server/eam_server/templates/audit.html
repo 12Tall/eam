@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.audit') }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>{{ t('nav.audit') }}</h1></div>
+<div class="card">
+  <table class="grid"><thead><tr><th>{{ t('col.time') }}</th><th>{{ t('audit.actor') }}</th><th>{{ t('cmd.action') }}</th><th>{{ t('audit.target') }}</th><th>{{ t('col.detail') }}</th><th>IP</th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="small nowrap">{{ r.ts|dt }}</td><td>{{ r.actor }}</td><td><span class="mono small">{{ r.action }}</span></td>
+    <td class="small">{% if r.target and r.target|length == 24 %}<a class="mono" href="/devices/{{ r.target }}">{{ r.target }}</a>{% else %}{{ r.target }}{% endif %}</td>
+    <td class="mono small">{{ r.detail }}</td><td class="mono small muted">{{ r.ip }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">—</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="row">{% if page > 1 %}<a href="?page={{ page - 1 }}">← {{ t('common.newer') }}</a>{% endif %}{% if has_next %}<a href="?page={{ page + 1 }}">{{ t('common.older') }} →</a>{% endif %}</p>
+</div>
+{% endblock %}

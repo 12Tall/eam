@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.enrollments') }}{% endblock %}
+{% block content %}
+{% set is_admin = role_at_least(user.role, 'admin') %}
+<div class="pagehead"><h1>{{ t('nav.enrollments') }}</h1></div>
+<p class="muted">{{ t('enroll.help') }}</p>
+<div class="card">
+  <h3>{{ t('enroll.pending') }} ({{ pending|length }})</h3>
+  <table class="grid"><thead><tr><th>{{ t('col.hostname') }}</th><th>{{ t('col.serial') }}</th><th>{{ t('col.model') }}</th><th>{{ t('col.os') }}</th><th>{{ t('enroll.token') }}</th><th>{{ t('enroll.requested') }}</th><th></th></tr></thead><tbody>
+  {% for d in pending %}
+  <tr><td><a href="/devices/{{ d.id }}"><b>{{ d.hostname }}</b></a><div class="mono small muted">{{ d.id }}</div></td>
+    <td class="mono small">{{ d.serial }}{% if known.get(d.serial) %}<div class="warn-text">{{ t('enroll.known_serial') }}: {% for k in known[d.serial] %}<a href="/devices/{{ k.id }}">{{ k.hostname }}</a> {% endfor %}</div>{% endif %}</td>
+    <td class="small">{{ d.manufacturer }} {{ d.model }}</td><td class="small">{{ d.os_name }}</td>
+    <td class="small">{{ tokens.get(d.enroll_token_id, '—') }}</td><td class="small">{{ ago(d.created_at) }}</td>
+    <td class="nowrap">{% if is_admin %}
+      <form method="post" action="/devices/{{ d.id }}/approve" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary small">{{ t('enroll.approve') }}</button></form>
+      <form method="post" action="/devices/{{ d.id }}/reject" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('enroll.reject') }}</button></form>
+    {% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">{{ t('enroll.none') }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% if rejected %}
+<details class="card"><summary>{{ t('enroll.rejected') }} ({{ rejected|length }})</summary>
+  <table class="grid"><tbody>
+  {% for d in rejected %}<tr><td>{{ d.hostname }} <span class="mono small muted">{{ d.id }}</span></td><td class="mono small">{{ d.serial }}</td><td class="small">{{ ago(d.last_seen) }}</td>
+    <td>{% if is_admin %}<form method="post" action="/devices/{{ d.id }}/approve" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('enroll.approve_anyway') }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</details>
+{% endif %}
+{% endblock %}

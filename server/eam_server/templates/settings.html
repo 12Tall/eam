@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.settings') }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>{{ t('nav.settings') }}</h1></div>
+<div class="cols">
+  <div class="card"><h3>{{ t('settings.broker') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('settings.status') }}</dt><dd>{% if mqtt_connected %}<span class="pill ok">{{ t('settings.connected') }}</span>{% else %}<span class="pill bad">{{ t('settings.disconnected') }}</span> <span class="small mono">{{ mqtt_error }}</span>{% endif %}</dd>
+      <dt>URL</dt><dd class="mono small">{{ settings.broker_url }}</dd>
+      <dt>{{ t('settings.tenant') }}</dt><dd class="mono small">{{ keys.tenant }}</dd>
+    </dl>
+    {% if 'broker.emqx.io' in settings.broker_url %}<p class="alert warn small">{{ t('settings.public_broker_warning') }}</p>{% endif %}
+  </div>
+  <div class="card" id="keys"><h3>{{ t('settings.keys') }}</h3>
+    <dl class="kv">
+      <dt>{{ t('settings.sign_pub') }}</dt><dd class="mono small break">{{ keys.sign_pub_b64 }}</dd>
+      <dt>{{ t('settings.box_pub') }}</dt><dd class="mono small break">{{ keys.box_pub_b64 }}</dd>
+      <dt>{{ t('settings.data_dir') }}</dt><dd class="mono small">{{ settings.data_dir }}</dd>
+    </dl>
+    <p class="alert warn small">{{ t('settings.backup_warning') }}</p>
+    <dl class="kv"><dt>{{ t('rotate.generation') }}</dt><dd>{{ keys.gen }}</dd>
+      <dt>{{ t('rotate.devices') }}</dt><dd>{% for g, n in key_gens.items()|sort %}<span class="pill {{ 'ok' if g == keys.gen else 'warn' }}">{{ t('rotate.gen_count', g=g, n=n) }}</span> {% else %}—{% endfor %}</dd></dl>
+    <details class="small"><summary>{{ t('rotate.title') }}</summary>
+      <p>{{ t('rotate.help') }}</p>
+      <form method="post" action="/settings/rotate-keys" class="row" onsubmit="return confirm('{{ t('rotate.confirm') }}')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>{{ t('rotate.type') }}<input name="confirm" autocomplete="off" class="mono"></label>
+        <button class="danger">{{ t('rotate.go') }}</button>
+      </form></details>
+  </div>
+</div>
+<div class="card"><h3>{{ t('settings.policy') }}</h3>
+  <form method="post" action="/settings/policy" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('settings.heartbeat_s') }}<input type="number" name="heartbeat_s" min="30" value="{{ policy.heartbeat_s }}"></label>
+    <label>{{ t('settings.inventory_h') }}<input type="number" name="inventory_h" min="1" value="{{ (policy.inventory_s // 3600) or 1 }}"></label>
+    <label>{{ t('settings.offline_lock_days') }}<input type="number" name="offline_lock_days" min="0" value="{{ policy.offline_lock_days }}"></label>
+    <label>{{ t('settings.silent_days') }}<input type="number" name="silent_days" min="1" value="{{ policy.silent_days }}"></label>
+    <label class="check"><input type="checkbox" name="location_windows" value="true" {{ 'checked' if policy.location_windows }}> {{ t('settings.location_windows') }}</label>
+    <button class="primary">{{ t('common.save') }}</button>
+  </form>
+  <p class="muted small">{{ t('settings.policy_help') }}</p>
+</div>
+<div class="card" id="endpoint"><h3>{{ t('settings.endpoint') }}</h3>
+  <p class="muted small">{{ t('settings.endpoint_help') }}</p>
+  {% set pub = ep_status.get('public') %}
+  {% set nat = ep_status.get('nat', 'unknown') %}
+  {% if not settings.endpoint_enabled %}<p class="alert warn small">{{ t('endpoint.disabled_env') }}</p>{% endif %}
+  {% if nat in ('cgnat', 'double_nat', 'mismatch') %}<p class="alert bad small">{{ t('endpoint.nat.' ~ nat) }}</p>{% endif %}
+  <div class="cols">
+    <dl class="kv">
+      <dt>{{ t('endpoint.agent_url') }}</dt><dd>{% if pub %}<span class="mono">{{ pub.url }}</span>{% else %}<span class="warn-text">{{ t('endpoint.none') }}</span>{% endif %}</dd>
+      <dt>{{ t('endpoint.public_ip') }}</dt><dd class="mono">{{ ep_status.get('public_ip') or '—' }} <span class="muted small">{{ ep_status.get('public_ip_source') or ep_status.get('public_ip_error') }}</span></dd>
+      <dt>{{ t('endpoint.router_ip') }}</dt><dd class="mono">{{ ep_status.get('router_ip') or '—' }} <span class="muted small">{{ ep_status.get('router_source') or ep_status.get('router_error') }}</span></dd>
+      <dt>NAT</dt><dd>{{ t('endpoint.nat_short.' ~ nat) }}</dd>
+      <dt>{{ t('endpoint.checked') }}</dt><dd>{{ ep_status.get('checked_at')|dt }}</dd>
+      <dt>{{ t('endpoint.listen') }}</dt><dd class="mono small">{{ settings.endpoint_bind }}:{{ settings.endpoint_port }}</dd>
+      <dt>{{ t('endpoint.cert') }}</dt><dd class="mono small break">{{ cert_fp or '—' }}</dd>
+    </dl>
+    <form method="post" action="/settings/endpoint" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="enabled" value="true" {{ 'checked' if ep_cfg.enabled }}> {{ t('endpoint.enabled') }}</label>
+      <label>{{ t('endpoint.host') }}<input name="host" value="{{ ep_cfg.host }}" placeholder="{{ t('endpoint.host_auto') }}" class="mono"></label>
+      <label>{{ t('endpoint.port') }}<input type="number" name="port" min="1" max="65535" value="{{ ep_cfg.port }}"></label>
+      <p class="muted small">{{ t('endpoint.port_help', port=settings.endpoint_port) }}</p>
+      <div class="row"><button class="primary">{{ t('common.save') }}</button></div>
+    </form>
+  </div>
+  <form method="post" action="/settings/endpoint/detect"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('endpoint.detect') }}</button></form>
+</div>
+<div class="card" id="builds"><h3>{{ t('builds.title') }}</h3>
+  <p class="muted small">{{ t('builds.help') }}</p>
+  <p class="small">{{ t('builds.fleet') }}: {% for v, n in versions.items() %}<span class="pill">{{ v or '?' }} × {{ n }}</span> {% endfor %}</p>
+  <table class="grid"><thead><tr><th>{{ t('builds.version') }}</th><th>{{ t('builds.file') }}</th><th>SHA-256</th><th>{{ t('builds.uploaded') }}</th><th></th></tr></thead><tbody>
+  {% for b in builds %}<tr><td class="mono"><b>{{ b.version }}</b></td><td class="small">{{ b.filename }} · {{ b.size|bytes }}</td><td class="mono small break">{{ b.sha256[:16] }}…</td><td class="small">{{ b.created_at|dt }} · {{ b.created_by }}</td>
+    <td class="nowrap">
+      <form method="post" action="/builds/{{ b.id }}/deploy" class="inline" onsubmit="return this.dry_run.checked || confirm('{{ t('builds.deploy_confirm', v=b.version) }}')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="check inline"><input type="checkbox" name="dry_run" value="true" checked> {{ t('cmd.dry_run') }}</label>
+        <button class="small primary">{{ t('builds.deploy') }}</button></form>
+      <form method="post" action="/builds/{{ b.id }}/delete" class="inline" onsubmit="return confirm('{{ t('builds.delete_confirm') }}')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('common.delete') }}</button></form>
+    </td></tr>
+  {% else %}<tr><td colspan="5" class="empty">{{ t('builds.none') }}</td></tr>{% endfor %}
+  </tbody></table>
+  <form method="post" action="/builds" enctype="multipart/form-data" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('builds.file') }}<input type="file" name="file" accept=".exe" required></label>
+    <label>{{ t('builds.version') }}<input name="version" required placeholder="0.3.0" class="mono"></label>
+    <button>{{ t('builds.upload') }}</button>
+  </form>
+</div>
+{% endblock %}

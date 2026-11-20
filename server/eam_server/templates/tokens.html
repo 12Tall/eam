@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.tokens') }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>{{ t('nav.tokens') }}</h1></div>
+{% if created %}
+<div class="card highlight">
+  <h3>{{ t('tokens.created', label=created_label) }}</h3>
+  <p class="alert warn">{{ t('tokens.once') }}</p>
+  <textarea id="agentcfg" rows="10" class="mono" readonly>{{ created }}</textarea>
+  <p class="row">
+    <button class="primary" onclick="const b=new Blob([document.getElementById('agentcfg').value],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='eam-agent.json';a.click();">{{ t('tokens.download') }}</button>
+  </p>
+  <h4>{{ t('tokens.install') }}</h4>
+  <pre class="mono">eam-agent.exe install --config eam-agent.json</pre>
+  <p class="muted small">{{ t('tokens.install_help') }}</p>
+</div>
+{% endif %}
+<div class="card">
+  <h3>{{ t('tokens.new') }}</h3>
+  <form method="post" action="/tokens" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('tokens.label') }}<input name="label" placeholder="e.g. Office rollout 2026-11" required></label>
+    <label>{{ t('tokens.expires_days') }}<input name="expires_days" type="number" min="0" value="30"></label>
+    <label>{{ t('tokens.max_uses') }}<input name="max_uses" type="number" min="0" value="0"></label>
+    <label class="check"><input type="checkbox" name="dry_run_only" value="true"> {{ t('tokens.dry_run_only') }}</label>
+    <label class="check" title="{{ t('tokens.tamper_help') }}"><input type="checkbox" name="tamper_protection" value="true" checked> {{ t('tokens.tamper') }}</label>
+    <button class="primary">{{ t('tokens.create') }}</button>
+  </form>
+  <p class="muted small">{{ t('tokens.zero_help') }}</p>
+</div>
+<div class="card">
+  <table class="grid"><thead><tr><th>{{ t('tokens.label') }}</th><th>{{ t('tokens.hint') }}</th><th>{{ t('tokens.uses') }}</th><th>{{ t('tokens.expires') }}</th><th>{{ t('cmd.by') }}</th><th>{{ t('bl.state') }}</th><th></th></tr></thead><tbody>
+  {% for tk in tokens %}
+  <tr><td>{{ tk.label }}</td><td class="mono small">{{ tk.token_hint }}…</td><td>{{ tk.uses }}{% if tk.max_uses %} / {{ tk.max_uses }}{% endif %}</td>
+    <td class="small">{{ tk.expires_at|dt if tk.expires_at else t('tokens.never') }}</td><td class="small">{{ tk.created_by }}</td>
+    <td>{% if tk.usable() %}<span class="pill ok">{{ t('tokens.active') }}</span>{% elif tk.revoked %}<span class="pill muted">{{ t('tokens.revoked') }}</span>{% else %}<span class="pill muted">{{ t('tokens.exhausted') }}</span>{% endif %}</td>
+    <td>{% if not tk.revoked %}<form method="post" action="/tokens/{{ tk.id }}/revoke" class="inline" onsubmit="return confirm('{{ t('tokens.revoke_confirm') }}')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('tokens.revoke') }}</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">—</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}
