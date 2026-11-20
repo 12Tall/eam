@@ -66,6 +66,9 @@ mkdir -p data && docker compose up -d --build
   it off the server. Restore: `python -m eam_server restore --in FILE` into an empty data directory. Agents
   trust only this server's keys; the KEK decrypts the escrowed BitLocker recovery keys.
 - Server key rotation: Settings → Server identity → Rotate (devices switch at their next hello).
+- Alerts (optional): Settings → Alerts generates a unique secret channel id and pushes high-signal
+  events (lost device online, tamper, offline self-lock, agent removed, wipe done) to it; subscribe in
+  the ntfy app, a browser, or your own ntfy instance. Off by default; alerts never carry recovery keys.
 - Rootless Docker: set `EAM_UID=0` / `EAM_GID=0` in `.env`.
 
 ## Install the agent (Windows 10/11, elevated prompt)
@@ -79,6 +82,9 @@ mkdir -p data && docker compose up -d --build
    (or `eam-agent.exe install --config eam-agent.json`). Deploy with GPO/Intune/RMM as you like.
 4. Console → **Enrollments** → Approve.
 
+The agent runs silently as a SYSTEM service (session 0: no window, tray icon or console; all child
+processes are spawned with no window), so the logged-in user does not see it — but it is Authenticode-
+signed and keeps its real service name, not hidden from administrators or anti-virus.
 `eam-agent.exe status` shows device id and enrollment state; logs are in `C:\ProgramData\WdgaEAM\agent.log`.
 Removal needs the device's **uninstall code** (device page → Overview → Uninstall code, audited):
 `eam-agent.exe uninstall --code XXXX-XXXX-XXXX-XXXX` or `msiexec /x eam-agent-0.4.0.msi UNINSTALLCODE=XXXX-…`.

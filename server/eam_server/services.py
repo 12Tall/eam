@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlmodel import Session, col, select
 
+from . import notify
 from . import protocol as p
 from .config import ServerKeys, Settings
 from .models import (OPEN_COMMAND_STATUSES, AuditLog, Blob, Command, Device, DeviceEvent, EnrollToken,
@@ -411,6 +412,11 @@ def is_tamper(kind: str) -> bool:
     return kind.startswith(TAMPER_KINDS)
 
 
+def alert(dev: Device, title: str, message: str, priority: str, tag: str) -> None:
+    """Best-effort push notification for a high-signal event (notify.py; off by default)."""
+    notify.send(title, f"{dev.hostname or dev.id}: {message}", priority=priority, tags=[tag])
+
+
 def tamper_alerts(s: Session, device_ids: list[str] | None = None) -> dict[str, int]:
     """device id -> number of tamper/rollback events in the last ALERT_DAYS days."""
     since = utcnow() - timedelta(days=ALERT_DAYS)
@@ -460,6 +466,8 @@ def _handle_device_msg(s: Session, keys: ServerKeys, dev_id: str, env: p.Envelop
     dev.online = True
     if not was_online:
         device_event(s, dev.id, "online")
+        if dev.status == "lost":
+            alert(dev, "Lost device online", f"connected{(' from ' + dev.public_ip) if dev.public_ip else ''}", "urgent", "rotating_light")
     out: list[Outgoing] = []
 
     match kind:
@@ -496,10 +504,14 @@ def _handle_device_msg(s: Session, keys: ServerKeys, dev_id: str, env: p.Envelop
                 s.add(c)
                 device_event(s, dev.id, "cmd." + c.status, {"action": c.action, "command_id": c.id})
         case "event":
-            kind = "agent." + str(body.get("code", "event"))[:60]
+            code = str(body.get("code", "event"))
+            kind = ("agent." + code)[:60]
             device_event(s, dev.id, kind, body)
             if is_tamper(kind):
                 audit(s, "device", "device.tamper", dev.id, body)
+                alert(dev, "Tamper alert", kind.removeprefix("agent."), "high", "warning")
+            elif code == "offline_lock":
+                alert(dev, "Device self-locked", "locked itself after being offline too long", "high", "lock")
         case _:
             log.info("unknown kind %s from %s", kind, dev.id)
     s.add(dev)
@@ -926,7 +938,9 @@ def _after_result(s: Session, keys: ServerKeys, dev: Device, c: Command, body: d
                 s.add(rk)
         device_event(s, dev.id, "wiped", {"method": "crypto", "volumes": sorted(erased)})
         audit(s, "system", "device.wiped", dev.id, {"method": "crypto", "volumes": sorted(erased)})
+        alert(dev, "Device wiped", f"crypto-erase complete ({', '.join(sorted(erased))})", "urgent", "fire")
     elif c.action == "wipe.mdm" and real:
         device_event(s, dev.id, "wiped", {"method": "mdm"})
         audit(s, "system", "device.wiped", dev.id, {"method": "mdm"})
+        alert(dev, "Device wiped", "factory reset (MDM) started", "urgent", "fire")
     return body

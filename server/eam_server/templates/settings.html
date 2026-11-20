@@ -68,6 +68,25 @@
   </div>
   <form method="post" action="/settings/endpoint/detect"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('endpoint.detect') }}</button></form>
 </div>
+<div class="card" id="notify"><h3>{{ t('notify.title') }}</h3>
+  <p class="muted small">{{ t('notify.help') }}</p>
+  <form method="post" action="/settings/notify" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="enabled" value="true" {{ 'checked' if notify_cfg.enabled }}> {{ t('notify.enabled') }}</label>
+    <label>{{ t('notify.server') }}<input name="server" value="{{ notify_cfg.server }}" class="mono"></label>
+    <button class="primary">{{ t('common.save') }}</button>
+  </form>
+  <dl class="kv">
+    <dt>{{ t('notify.channel') }}</dt><dd class="mono break">{{ notify_cfg.channel }}</dd>
+    <dt>{{ t('notify.subscribe') }}</dt><dd><a href="{{ notify_url }}" target="_blank" rel="noopener">{{ notify_url }}</a>
+      <div class="muted small">{{ t('notify.subscribe_help') }}</div></dd>
+  </dl>
+  <div class="row wrap">
+    <span id="notifytest"><button class="small" hx-post="/settings/notify/test" hx-target="#notifytest" hx-swap="innerHTML">{{ t('notify.test') }}</button></span>
+    <form method="post" action="/settings/notify/regenerate" class="inline" onsubmit="return confirm('{{ t('notify.regenerate_confirm') }}')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('notify.regenerate') }}</button></form>
+  </div>
+  <p class="muted small">{{ t('notify.events') }}</p>
+</div>
 <div class="card" id="builds"><h3>{{ t('builds.title') }}</h3>
   <p class="muted small">{{ t('builds.help') }}</p>
   <p class="small">{{ t('builds.fleet') }}: {% for v, n in versions.items() %}<span class="pill">{{ v or '?' }} × {{ n }}</span> {% endfor %}</p>

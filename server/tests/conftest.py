@@ -23,6 +23,8 @@ def env(tmp_path: Path, monkeypatch):
     init_keys(settings)
     keys = load_keys(settings)
     engine = make_engine(settings.db_path, keys.db_key)
+    from eam_server import notify
+    notify.configure(None)  # isolate push alerts per test (opt in by calling notify.configure)
     return settings, keys, engine
 
 

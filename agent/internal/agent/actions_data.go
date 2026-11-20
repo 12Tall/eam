@@ -13,7 +13,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -357,7 +356,7 @@ func (a *Agent) actUpdate(ctx context.Context, p dataParams, dry bool) protocol.
 	}
 	// Self-test: the new binary must start, read our config + state and report the expected version.
 	tctx, cancel := context.WithTimeout(ctx, time.Minute)
-	out, err := exec.CommandContext(tctx, newExe, "selftest", "--data-dir", a.dataDir, "--config", a.cfgPath).CombinedOutput()
+	out, err := hiddenCommand(tctx, newExe, "selftest", "--data-dir", a.dataDir, "--config", a.cfgPath).CombinedOutput()
 	cancel()
 	if err != nil || !strings.Contains(string(out), "eam-agent "+p.Version+" ok") {
 		_ = os.Remove(newExe)

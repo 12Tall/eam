@@ -389,5 +389,18 @@
   "rotate.help": "生成新的签名和加密密钥对。每台设备会收到用它当前信任的密钥签名的新密钥，切换后不再接受旧密钥。离线设备在下次连接时切换。新的代理配置使用新密钥。完成后请重新备份数据目录。",
   "rotate.type": "输入 ROTATE",
   "rotate.go": "轮换密钥",
-  "rotate.confirm": "现在轮换服务器密钥吗？"
+  "rotate.confirm": "现在轮换服务器密钥吗？",
+  "notify.title": "告警推送",
+  "notify.help": "在关键事件发生时推送通知。用 ntfy 应用或浏览器订阅该频道，或将服务器指向你自建的 ntfy。频道 ID 是密钥，请保密。",
+  "notify.enabled": "启用推送",
+  "notify.server": "推送服务器",
+  "notify.channel": "频道 ID（密钥）",
+  "notify.subscribe": "订阅地址",
+  "notify.subscribe_help": "在 ntfy 应用（添加订阅）或浏览器中打开即可接收告警。",
+  "notify.regenerate": "重新生成频道",
+  "notify.regenerate_confirm": "生成新的频道 ID？旧的将失效，需要重新订阅。",
+  "notify.test": "发送测试",
+  "notify.test_ok": "已发送",
+  "notify.test_fail": "失败",
+  "notify.events": "将在以下情况推送：丢失设备上线、篡改尝试、离线自锁、代理被卸载、擦除完成。"
 }

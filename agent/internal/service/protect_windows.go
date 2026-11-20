@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"time"
@@ -66,7 +65,7 @@ func protectRegistry(name string) error {
 }
 
 func icacls(args ...string) error {
-	out, err := exec.Command("icacls", args...).CombinedOutput()
+	out, err := hiddenExec("icacls", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("icacls %v: %v: %s", args, err, out)
 	}

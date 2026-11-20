@@ -23,6 +23,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import blobstore
 from . import endpoint as ep
+from . import notify
 from . import services as svc
 from .auth import LoginRequired, authenticate, check_csrf, csrf_token, current_user, hash_password, require
 from .config import ServerKeys, Settings
@@ -111,6 +112,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     app = FastAPI(title="WDGA EAM", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine, app.state.worker, app.state.settings, app.state.keys = engine, worker, settings, keys
     app.state.endpoint = ep_mgr
+    notify.configure(settings)  # high-signal event alerts (data/notify.json; off by default)
     app.add_middleware(SessionMiddleware, secret_key=keys.session_secret, session_cookie="eam_session",
                        max_age=12 * 3600, same_site="lax", https_only=settings.cookie_secure)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
@@ -612,9 +614,11 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                                    .group_by(Device.agent_version)).all())
             key_gens = dict(s.exec(select(Device.server_gen, func.count()).where(col(Device.status).in_(("active", "lost")))
                                    .group_by(Device.server_gen)).all())
+        notify_cfg = notify.load(settings)
         return render(request, "settings.html", policy=policy, keys=keys, settings=settings,
                       mqtt_connected=worker.connected, mqtt_error=worker.last_error, ep_cfg=ep_cfg, ep_status=ep_status,
-                      cert_fp=cert_fp, builds=builds, versions=versions, key_gens=key_gens)
+                      cert_fp=cert_fp, builds=builds, versions=versions, key_gens=key_gens,
+                      notify_cfg=notify_cfg, notify_url=notify.url(notify_cfg))
 
     @app.post("/settings/endpoint", dependencies=[Depends(check_csrf)])
     async def settings_endpoint(request: Request, enabled: bool = Form(False), host: str = Form(""), port: int = Form(8443),
@@ -648,6 +652,30 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
         if await asyncio.to_thread(ep_mgr.refresh):
             worker.heartbeat_now()
         return RedirectResponse("/settings#endpoint", status_code=303)
+
+    @app.post("/settings/notify", dependencies=[Depends(check_csrf)])
+    def settings_notify(request: Request, enabled: bool = Form(False), server: str = Form(""),
+                        user: User = Depends(require("admin"))):
+        cfg = notify.save(settings, {**notify.load(settings), "enabled": enabled, "server": server or notify.DEFAULT_SERVER})
+        with db() as s:
+            svc.audit(s, user.username, "notify.update", "", {"enabled": cfg["enabled"], "server": cfg["server"]}, client_ip(request))
+            s.commit()
+        return RedirectResponse("/settings#notify", status_code=303)
+
+    @app.post("/settings/notify/regenerate", dependencies=[Depends(check_csrf)])
+    def settings_notify_regen(request: Request, user: User = Depends(require("admin"))):
+        notify.regenerate(settings)
+        with db() as s:
+            svc.audit(s, user.username, "notify.regenerate", "", ip=client_ip(request))
+            s.commit()
+        return RedirectResponse("/settings#notify", status_code=303)
+
+    @app.post("/settings/notify/test", response_class=HTMLResponse, dependencies=[Depends(check_csrf)])
+    async def settings_notify_test(request: Request, user: User = Depends(require("admin"))):
+        ok, detail = await asyncio.to_thread(notify.test, settings)
+        cls, key = ("ok-text", "notify.test_ok") if ok else ("bad-text", "notify.test_fail")
+        lang = pick_lang(request)
+        return HTMLResponse(f'<span class="{cls} small">{translate(lang, key)} ({detail})</span>')
 
     @app.post("/builds", dependencies=[Depends(check_csrf)])
     def builds_upload(request: Request, file: UploadFile = File(...), version: str = Form(...),

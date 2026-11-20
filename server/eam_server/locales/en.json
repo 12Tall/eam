@@ -389,5 +389,18 @@
   "rotate.help": "Creates a new signing + encryption key pair. Each device receives it signed with the key it trusts now, switches, and from then on rejects the old key. Devices that are offline switch at their next connection. New agent configs carry the new keys. Back up the data directory afterwards.",
   "rotate.type": "Type ROTATE",
   "rotate.go": "Rotate keys",
-  "rotate.confirm": "Rotate the server keys now?"
+  "rotate.confirm": "Rotate the server keys now?",
+  "notify.title": "Alerts",
+  "notify.help": "Push a notification for high-signal events. Subscribe to the channel in the ntfy app or a browser, or point the server at your own ntfy instance. The channel id is a secret — keep it private.",
+  "notify.enabled": "Send alerts",
+  "notify.server": "Push server",
+  "notify.channel": "Channel id (secret)",
+  "notify.subscribe": "Subscribe",
+  "notify.subscribe_help": "Open this in the ntfy app (Add subscription) or a browser to receive alerts.",
+  "notify.regenerate": "New channel id",
+  "notify.regenerate_confirm": "Generate a new channel id? The old one stops working and you must re-subscribe.",
+  "notify.test": "Send test",
+  "notify.test_ok": "sent",
+  "notify.test_fail": "failed",
+  "notify.events": "Alerts are sent for: a lost device coming online, tamper attempts, offline self-lock, agent removal, and completed wipes."
 }

@@ -119,7 +119,14 @@ Keys, backup, broker, location
 - [x] Windows Location behind `policy.location_windows` (System.Device.Location as SYSTEM; the reason is reported
       when there is no fix — in the VM: device consent "Deny")
 - [x] Small schema migration helper (new columns on existing tables)
+## Phase 5 — Operations (in progress)
+- [x] Alerts: unique secret channel id + push (ntfy-compatible) for lost-online / tamper / self-lock /
+      agent-removed / wipe-done; off by default, on-prem capable (`notify.py`, Settings → Alerts)
+- [x] Agent runs silently: SYSTEM service in session 0, every child process spawned with no window
+      (install/update/guard included) — honest name + Authenticode signature kept (not AV evasion)
+- [ ] Email/webhook variants of alerts if ntfy does not fit
+- [ ] Scheduled encrypted backups + retention; housekeeping of old rescues/blobs/snapshots
+
 Not done (by decision or needs real-world input)
-- [ ] TOTP 2FA / two-person approval for wipes (declined in the design Q&A; still recommended)
-- [ ] A purchased code-signing certificate (OV/EV) and timestamping in the release pipeline
-- [ ] Field test on physical laptops (real TPM, Secure Boot, OEM firmware, Wi-Fi location)
+- [ ] 2FA for admins: declined (TOTP not wanted); a simple emailed/pushed OTP can be added if asked
+- [ ] A purchased code-signing certificate (OV/EV) + timestamping in the release pipeline (pipeline ready)

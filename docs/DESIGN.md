@@ -317,6 +317,18 @@ forwarding cannot work"**. The endpoint `{url: https://<ip>:<port>, cert_sha256}
 every device inside the signed, encrypted `server.heartbeat`, so changes of a dynamic IP
 propagate within one heartbeat and the address is never published in clear on the broker.
 
+### 8.1 Alerts (phase 5)
+
+Optional push notifications for high-signal events, so admins do not have to watch the console.
+`data/notify.json` holds a unique random **channel id** (generated once; "Regenerate" makes a new
+one), a push `server` (default `https://ntfy.sh`) and an on/off flag. Each alert is one HTTP POST to
+`<server>/<channel>` in the ntfy format (Title / Priority / Tags headers, UTF-8 body), fired from a
+daemon thread so it never blocks or breaks command handling. Alerts are sent for: a **lost** device
+coming online, tamper events (`device.tamper`), offline self-lock, agent removal, and completed
+wipes. The channel id is the only secret, so it is treated like a password and shown only to admins;
+alerts contain a device hostname and the event, never recovery keys, passwords or the admin's
+identity. Self-host ntfy to keep everything on-premises.
+
 ## 9. Server
 
 ### 9.1 Roles

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -114,8 +115,16 @@ func copyFile(src, dst string) error {
 }
 
 // restrictACL limits a directory to SYSTEM and Administrators (SIDs, so it works on any UI language).
+// hiddenExec runs a child process with no console window, so install/uninstall (and the guard)
+// never flash a window on the user's desktop.
+func hiddenExec(name string, args ...string) *exec.Cmd {
+	c := exec.Command(name, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return c
+}
+
 func restrictACL(dir string) error {
-	out, err := exec.Command("icacls", dir, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F").CombinedOutput()
+	out, err := hiddenExec("icacls", dir, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("icacls: %v: %s", err, out)
 	}
