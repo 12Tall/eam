@@ -420,5 +420,21 @@
   "backup.recent": "Recent backups",
   "backup.none": "none yet",
   "backup.now": "Back up now",
-  "backup.offsite": "Point the folder at a volume you copy off-site, and keep the passphrase with that copy — the backup contains the recovery keys."
+  "backup.offsite": "Point the folder at a volume you copy off-site, and keep the passphrase with that copy — the backup contains the recovery keys.",
+  "storage.title": "Storage & cleanup",
+  "storage.help": "The server reclaims space on its own every day: expired download/upload tokens and leftover files with no record are always removed. Rescued files are kept until you choose a retention below, because a rescue zip may be the only copy left.",
+  "storage.on_disk": "Files on disk",
+  "storage.rescue": "rescues",
+  "storage.push": "pushed",
+  "storage.update": "builds",
+  "storage.rescues": "Rescue records",
+  "storage.snapshots": "Inventory snapshots",
+  "storage.events": "events",
+  "storage.commands": "commands",
+  "storage.transfers": "transfer tokens",
+  "storage.rescue_keep_days": "Delete rescues after (days, 0 = keep)",
+  "storage.snapshots_kept": "Inventory snapshots per device",
+  "storage.rescue_help": "With a retention set, rescue records and their server-side zips older than that are deleted automatically. Recovery keys and audit logs are never auto-deleted.",
+  "storage.now": "Clean up now",
+  "storage.now_help": "Runs the daily cleanup immediately."
 }

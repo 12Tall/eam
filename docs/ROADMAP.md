@@ -128,7 +128,9 @@ Keys, backup, broker, location
 - [x] Optional one-time code for wipes, delivered to the alert channel (not TOTP)
 - [x] Lost-device helpdesk runbook + deploy checklist, EN/中文 (`docs/RUNBOOK.md`)
 - [ ] Email/webhook variants of alerts if ntfy does not fit
-- [ ] Housekeeping of old rescues/blobs/inventory snapshots
+- [x] Housekeeping of old rescues/blobs/inventory snapshots: daily sweep removes expired transfer tokens
+      and orphan/soft-deleted blob files always; opt-in `rescue_keep_days` auto-deletes old rescues;
+      inventory snapshots capped per device (`snapshots_kept`). Settings → Storage & cleanup + "Clean up now"
 
 Not done (by decision or needs real-world input)
 - [ ] 2FA for admins: declined (TOTP not wanted); a simple emailed/pushed OTP can be added if asked

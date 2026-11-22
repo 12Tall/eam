@@ -420,5 +420,21 @@
   "backup.recent": "最近备份",
   "backup.none": "暂无",
   "backup.now": "立即备份",
-  "backup.offsite": "请将目录指向会复制到异地的卷，并将口令与该副本一起保管——备份中包含恢复密钥。"
+  "backup.offsite": "请将目录指向会复制到异地的卷，并将口令与该副本一起保管——备份中包含恢复密钥。",
+  "storage.title": "存储与清理",
+  "storage.help": "服务器每天自动回收空间：过期的下载/上传令牌和无记录的残留文件始终会被清除。抢救的文件会一直保留，直到你在下方设置保留期——因为抢救 ZIP 可能是仅存的副本。",
+  "storage.on_disk": "磁盘上的文件",
+  "storage.rescue": "抢救",
+  "storage.push": "推送",
+  "storage.update": "构建",
+  "storage.rescues": "抢救记录",
+  "storage.snapshots": "清单快照",
+  "storage.events": "事件",
+  "storage.commands": "命令",
+  "storage.transfers": "传输令牌",
+  "storage.rescue_keep_days": "抢救记录保留天数（0 = 永久保留）",
+  "storage.snapshots_kept": "每台设备保留的清单快照数",
+  "storage.rescue_help": "设置保留期后，超过该天数的抢救记录及其服务器端 ZIP 会被自动删除。恢复密钥和审计日志永不自动删除。",
+  "storage.now": "立即清理",
+  "storage.now_help": "立即执行每日清理。"
 }

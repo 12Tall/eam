@@ -81,7 +81,8 @@ RESCUE_TARGETS = ("filekiwi", "server")
 ENCRYPTION_METHODS = ("XtsAes256", "XtsAes128", "Aes256", "Aes128")
 
 DEFAULT_POLICY = {"heartbeat_s": 300, "inventory_s": 21600, "offline_lock_days": 0, "location_windows": False,
-                  "offline_lock_minutes": 0, "silent_days": 7, "wipe_require_otp": False}
+                  "offline_lock_minutes": 0, "silent_days": 7, "wipe_require_otp": False,
+                  "rescue_keep_days": 0, "snapshots_kept": 30}
 TAMPER_KINDS = ("agent.tamper.", "agent.uninstalled", "agent.update.rollback", "agent.update_failed", "agent.agent.update_failed")
 ALERT_DAYS = 30
 SNAPSHOTS_KEPT = 30
@@ -196,14 +197,18 @@ def get_policy(s: Session) -> dict[str, Any]:
 
 
 def set_policy(s: Session, pol: dict[str, Any]) -> dict[str, Any]:
+    # merge over the stored policy so a partial form (e.g. the Storage card) leaves other keys alone
+    p = {**get_policy(s), **{k: v for k, v in pol.items() if v is not None}}
     clean = {
-        "heartbeat_s": max(30, int(pol.get("heartbeat_s", 300))),
-        "inventory_s": max(300, int(pol.get("inventory_s", 21600))),
-        "offline_lock_days": max(0, int(pol.get("offline_lock_days", 0))),
-        "location_windows": bool(pol.get("location_windows", False)),
-        "offline_lock_minutes": max(0, int(pol.get("offline_lock_minutes", 0))),  # testing knob, not in the UI
-        "silent_days": max(1, int(pol.get("silent_days", 7))),  # server-side only: flag devices not seen for N days
-        "wipe_require_otp": bool(pol.get("wipe_require_otp", False)),  # one-time code (via the alert channel) for real wipes
+        "heartbeat_s": max(30, int(p.get("heartbeat_s", 300))),
+        "inventory_s": max(300, int(p.get("inventory_s", 21600))),
+        "offline_lock_days": max(0, int(p.get("offline_lock_days", 0))),
+        "location_windows": bool(p.get("location_windows", False)),
+        "offline_lock_minutes": max(0, int(p.get("offline_lock_minutes", 0))),  # testing knob, not in the UI
+        "silent_days": max(1, int(p.get("silent_days", 7))),  # server-side only: flag devices not seen for N days
+        "wipe_require_otp": bool(p.get("wipe_require_otp", False)),  # one-time code (via the alert channel) for real wipes
+        "rescue_keep_days": max(0, int(p.get("rescue_keep_days", 0))),  # housekeeping: auto-delete rescues after N days (0 = keep)
+        "snapshots_kept": max(5, int(p.get("snapshots_kept", 30))),  # inventory snapshots retained per device
     }
     row = s.get(Setting, "policy") or Setting(key="policy", value="{}")
     row.value = json.dumps(clean)
@@ -579,8 +584,9 @@ def _store_inventory(s: Session, dev: Device, inv: dict[str, Any]) -> None:
         dev.capabilities = json.dumps(inv["capabilities"])
     s.add(InventorySnapshot(device_id=dev.id, data=raw))
     s.flush()
+    kept = int(get_policy(s).get("snapshots_kept", SNAPSHOTS_KEPT))
     old = s.exec(select(InventorySnapshot.id).where(InventorySnapshot.device_id == dev.id)
-                 .order_by(col(InventorySnapshot.id).desc()).offset(SNAPSHOTS_KEPT)).all()
+                 .order_by(col(InventorySnapshot.id).desc()).offset(kept)).all()
     for sid in old:
         s.delete(s.get(InventorySnapshot, sid))
 

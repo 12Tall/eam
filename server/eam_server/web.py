@@ -24,6 +24,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import backup
 from . import blobstore
 from . import endpoint as ep
+from . import housekeep
 from . import notify
 from . import services as svc
 from .auth import LoginRequired, authenticate, check_csrf, csrf_token, current_user, hash_password, require
@@ -109,6 +110,22 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                 log.exception("scheduled backup failed")
                 notify.send("Backup failed", "the scheduled server backup failed - check the logs", "high", "warning")
 
+    def _sweep() -> dict[str, int]:
+        with db() as s:
+            counts = housekeep.sweep(settings, keys, s, svc.get_policy(s))
+            s.commit()
+            return counts
+
+    async def _housekeep_loop():
+        while True:
+            await asyncio.sleep(housekeep.INTERVAL_H * 3600)
+            try:
+                counts = await asyncio.to_thread(_sweep)
+                if any(counts.values()):
+                    log.info("housekeeping removed %s", counts)
+            except Exception:  # noqa: BLE001 - housekeeping must never stop the server
+                log.exception("housekeeping sweep failed")
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         loop_ref["loop"] = asyncio.get_running_loop()
@@ -120,6 +137,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
         if settings.backup_interval_h > 0 and settings.backup_dir and settings.backup_passphrase:
             tasks.append(asyncio.create_task(_backup_loop()))
             log.info("scheduled backups every %dh to %s", settings.backup_interval_h, settings.backup_dir)
+        tasks.append(asyncio.create_task(_housekeep_loop()))
         yield
         for task in tasks:
             task.cancel()
@@ -651,11 +669,12 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                                    .group_by(Device.agent_version)).all())
             key_gens = dict(s.exec(select(Device.server_gen, func.count()).where(col(Device.status).in_(("active", "lost")))
                                    .group_by(Device.server_gen)).all())
+            storage = housekeep.stats(settings, s, policy)
         notify_cfg = notify.load(settings)
         backup_status = backup.status(settings)
         return render(request, "settings.html", backup_status=backup_status, policy=policy, keys=keys, settings=settings,
                       mqtt_connected=worker.connected, mqtt_error=worker.last_error, ep_cfg=ep_cfg, ep_status=ep_status,
-                      cert_fp=cert_fp, builds=builds, versions=versions, key_gens=key_gens,
+                      cert_fp=cert_fp, builds=builds, versions=versions, key_gens=key_gens, storage=storage,
                       notify_cfg=notify_cfg, notify_url=notify.url(notify_cfg))
 
     @app.post("/settings/endpoint", dependencies=[Depends(check_csrf)])
@@ -720,6 +739,24 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             svc.audit(s, user.username, "backup.create", out.name, ip=client_ip(request))
             s.commit()
         return RedirectResponse("/settings#backups", status_code=303)
+
+    @app.post("/settings/cleanup-now", dependencies=[Depends(check_csrf)])
+    async def settings_cleanup_now(request: Request, user: User = Depends(require("admin"))):
+        counts = await asyncio.to_thread(_sweep)
+        with db() as s:
+            svc.audit(s, user.username, "housekeep.sweep", "", counts, ip=client_ip(request))
+            s.commit()
+        return RedirectResponse("/settings#storage", status_code=303)
+
+    @app.post("/settings/storage", dependencies=[Depends(check_csrf)])
+    def settings_storage(request: Request, rescue_keep_days: int = Form(0), snapshots_kept: int = Form(30),
+                         user: User = Depends(require("admin"))):
+        with db() as s:
+            pol = svc.set_policy(s, {"rescue_keep_days": rescue_keep_days, "snapshots_kept": snapshots_kept})
+            svc.audit(s, user.username, "policy.update", "storage",
+                      {k: pol[k] for k in ("rescue_keep_days", "snapshots_kept")}, client_ip(request))
+            s.commit()
+        return RedirectResponse("/settings#storage", status_code=303)
 
     @app.post("/settings/notify/test", response_class=HTMLResponse, dependencies=[Depends(check_csrf)])
     async def settings_notify_test(request: Request, user: User = Depends(require("admin"))):

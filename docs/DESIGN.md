@@ -337,6 +337,20 @@ newest `EAM_BACKUP_KEEP`. Settings → Backups shows the schedule and recent fil
 now* button; a failed scheduled backup raises an alert. Point the folder at an off-site/cloud volume
 and keep the passphrase with that copy — the backup holds the KEK and the escrowed recovery keys.
 
+### 8.3 Storage housekeeping (phase 5)
+
+`housekeep.py` runs a daily sweep (and on *Settings → Storage & cleanup → Clean up now*) to bound the
+growth of `data/`. Two tiers, so nothing recoverable disappears unasked:
+
+- **Always safe** — expired download/upload tokens (`Transfer`, past expiry + 1 day), blob rows already
+  soft-deleted, and orphan files in `blobs/` that have no row and are older than one hour (so a blob
+  still mid-write is never touched).
+- **Opt-in by age** — `policy.rescue_keep_days > 0` deletes rescue records and their server-side zips
+  older than N days; a rescue zip can be the only copy of someone's files, so the default is 0 (keep).
+
+Inventory snapshots are capped per device by `policy.snapshots_kept` (default 30, applied in
+`record_inventory`). Recovery keys and audit logs are the fleet's security record and are never swept.
+
 ## 9. Server
 
 ### 9.1 Roles
@@ -360,7 +374,7 @@ Every state-changing request is written to `audit_log` (actor, action, target, d
 | `user` | username, password_hash (argon2id), role, lang, disabled |
 | `enrolltoken` | token_hash, label, expires_at, max_uses, uses, revoked |
 | `device` | id, status, hostname, serial, sign_pub, box_pub, last_seq_in, next_seq_out, online, last_seen, agent_version, os, current_user, public_ip, geo, bitlocker_summary, inventory (JSON), policy (JSON) |
-| `inventorysnapshot` | device_id, collected_at, data (JSON) — last 30 kept |
+| `inventorysnapshot` | device_id, collected_at, data (JSON) — last `snapshots_kept` kept (default 30) |
 | `recoverykey` | device_id, mount, protector_id, ciphertext, nonce, created_at, destroyed_at, reveal_count |
 | `command` | id (uuid), device_id, action, params, dry_run, status (queued → sent → acked → running → succeeded/failed/expired/cancelled), created_by, timestamps, result |
 | `auditlog` | ts, actor, action, target, detail, ip |

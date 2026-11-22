@@ -105,6 +105,24 @@
   {% endif %}
   <p class="muted small">{{ t('backup.offsite') }}</p>
 </div>
+<div class="card" id="storage"><h3>{{ t('storage.title') }}</h3>
+  <p class="muted small">{{ t('storage.help') }}</p>
+  <dl class="kv">
+    <dt>{{ t('storage.on_disk') }}</dt><dd>{{ storage.blob_bytes|bytes }}
+      <span class="muted small">({{ t('storage.rescue') }} {{ storage.blobs.rescue }} · {{ t('storage.push') }} {{ storage.blobs.push }} · {{ t('storage.update') }} {{ storage.blobs.update }})</span></dd>
+    <dt>{{ t('storage.rescues') }}</dt><dd>{{ storage.rescues }}</dd>
+    <dt>{{ t('storage.snapshots') }}</dt><dd>{{ storage.snapshots }} <span class="muted small">· {{ t('storage.events') }} {{ storage.events }} · {{ t('storage.commands') }} {{ storage.commands }} · {{ t('storage.transfers') }} {{ storage.transfers }}</span></dd>
+  </dl>
+  <form method="post" action="/settings/storage" class="row wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('storage.rescue_keep_days') }}<input type="number" name="rescue_keep_days" min="0" value="{{ policy.rescue_keep_days }}"></label>
+    <label>{{ t('storage.snapshots_kept') }}<input type="number" name="snapshots_kept" min="5" value="{{ policy.snapshots_kept }}"></label>
+    <button class="primary">{{ t('common.save') }}</button>
+  </form>
+  <p class="muted small">{{ t('storage.rescue_help') }}</p>
+  <form method="post" action="/settings/cleanup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ t('storage.now') }}</button></form>
+  <p class="muted small">{{ t('storage.now_help') }}</p>
+</div>
 <div class="card" id="builds"><h3>{{ t('builds.title') }}</h3>
   <p class="muted small">{{ t('builds.help') }}</p>
   <p class="small">{{ t('builds.fleet') }}: {% for v, n in versions.items() %}<span class="pill">{{ v or '?' }} × {{ n }}</span> {% endfor %}</p>

@@ -66,6 +66,9 @@ The agent is tamper-protected: a local admin cannot stop or delete it. To remove
 - [ ] Set the **policy** (Settings): heartbeat, inventory interval, offline auto-lock days,
       silent-after days; optionally *Windows Location* and *require a one-time code for wipes*.
 - [ ] Turn on **Alerts** (Settings) and subscribe on your phone; send a test.
+- [ ] (Optional) **Storage retention** (Settings → Storage & cleanup): the server already clears expired
+      tokens and stray files daily. Set *Delete rescues after N days* only if you want rescued-file zips
+      auto-deleted once retrieved (default: kept forever). *Clean up now* runs the sweep on demand.
 
 **Agent (per PC):**
 - [ ] Enrollment tokens → create → download `eam-agent.json` (keep *Tamper protection* on).
@@ -145,6 +148,8 @@ docker compose exec eam-server python -m eam_server create-token --label office 
       并转发 `8883`。
 - [ ] 设置**策略**：心跳、清单间隔、离线自动锁定天数、失联天数；可选「Windows 定位」和「擦除需要一次性验证码」。
 - [ ] 开启**告警**并在手机上订阅，发送测试。
+- [ ]（可选）**存储保留**（设置 → 存储与清理）：服务器每天自动清除过期令牌和残留文件。仅当你希望抢救文件的 ZIP
+      在取回后被自动删除时，才设置「抢救记录保留天数」（默认永久保留）。「立即清理」可按需执行清理。
 
 **代理（每台电脑）：**
 - [ ] 注册令牌 → 创建 → 下载 `eam-agent.json`（保持「防篡改保护」开启）。
