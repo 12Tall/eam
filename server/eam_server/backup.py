@@ -133,13 +133,44 @@ def prune(folder: Path, keep: int) -> list[Path]:
     return removed
 
 
+def export_plain_db(settings, db_key: bytes, out: Path) -> dict[str, int]:
+    """Decrypt the SQLCipher database into a plain, openable SQLite file at `out` (overwritten).
+
+    This is for inspection / reporting (open it in any SQLite tool), NOT disaster recovery: the plain
+    file is UNENCRYPTED and holds inventory, audit, geolocation and the recovery-key ciphertext (still
+    KEK-sealed, so not the keys themselves). Restoring the fleet needs the encrypted .eamb instead
+    (keys.json + KEK + blobs). Returns row counts per table."""
+    from .db import _connect
+    out = Path(out)
+    if "'" in str(out):
+        raise BackupError("output path must not contain a single quote")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".part")
+    tmp.unlink(missing_ok=True)
+    src = _connect(settings.db_path, db_key)
+    try:
+        src.execute(f"ATTACH DATABASE '{tmp}' AS plain KEY ''")  # empty key = no encryption
+        src.execute("SELECT sqlcipher_export('plain')")
+        src.execute("DETACH DATABASE plain")
+        tables = [r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        counts = {t: src.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
+    finally:
+        src.close()
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, out)
+    return counts
+
+
 def scheduled(settings, db_key: bytes) -> Path:
-    """One scheduled backup into settings.backup_dir, then prune to settings.backup_keep."""
+    """One scheduled backup into settings.backup_dir, then prune to settings.backup_keep.
+    If EAM_BACKUP_PLAIN_DB is set, also refresh a plain (unencrypted) SQLite copy there."""
     folder = Path(settings.backup_dir)
     folder.mkdir(parents=True, exist_ok=True)
     out = folder / ("eam-backup-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + ".eamb")
     create(settings, db_key, out, settings.backup_passphrase)
     prune(folder, settings.backup_keep)
+    if settings.backup_plain_db:
+        export_plain_db(settings, db_key, Path(settings.backup_plain_db))
     return out
 
 
@@ -149,6 +180,7 @@ def status(settings) -> dict:
     enabled = bool(settings.backup_dir and settings.backup_passphrase)
     info: dict = {"enabled": enabled and settings.backup_interval_h > 0, "configured": enabled,
                   "dir": settings.backup_dir, "interval_h": settings.backup_interval_h, "keep": settings.backup_keep,
+                  "plain_db": settings.backup_plain_db,
                   "ready": enabled and len(settings.backup_passphrase) >= MIN_PASSPHRASE, "files": []}
     folder = Path(settings.backup_dir) if settings.backup_dir else None
     if folder and folder.is_dir():

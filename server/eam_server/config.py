@@ -50,6 +50,7 @@ class Settings:
     backup_passphrase: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PASSPHRASE", ""))
     backup_interval_h: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_INTERVAL_H", "0")))  # 0 = off
     backup_keep: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_KEEP", "7")))
+    backup_plain_db: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PLAIN_DB", ""))  # also write a plain SQLite copy
 
     @property
     def db_path(self) -> Path:

@@ -78,3 +78,31 @@ def test_scheduled_backup_and_prune(env, tmp_path, monkeypatch):
     assert len(kept) == 3 and backup.verify(kept[-1], "a long enough passphrase")["tables"]
     st = backup.status(settings)
     assert st["configured"] and st["ready"] and st["keep"] == 3 and len(st["files"]) == 3
+
+
+def test_export_plain_db(env):
+    settings, keys, engine = env
+    with Session(engine) as s:
+        svc.create_token(s, "t1", "pytest", 30, None)
+        s.commit()
+    out = settings.data_dir / "plain.db"
+    counts = backup.export_plain_db(settings, keys.db_key, out)
+    assert counts.get("enrolltoken") == 1
+    # a REAL plaintext SQLite file: opens with the stdlib sqlite3, no SQLCipher key needed
+    import sqlite3
+    con = sqlite3.connect(str(out))
+    assert con.execute("SELECT count(*) FROM enrolltoken").fetchone()[0] == 1
+    con.close()
+    assert out.read_bytes()[:16] == b"SQLite format 3\x00"  # plaintext header
+    assert oct(out.stat().st_mode)[-3:] == "600"
+
+
+def test_scheduled_also_writes_plain_db(env, tmp_path):
+    settings, keys, engine = env
+    settings.backup_dir = str(tmp_path / "bk")
+    settings.backup_passphrase = "a long enough passphrase"
+    settings.backup_plain_db = str(tmp_path / "plain.db")
+    backup.scheduled(settings, keys.db_key)
+    plain = tmp_path / "plain.db"
+    assert plain.exists() and plain.read_bytes()[:16] == b"SQLite format 3\x00"
+    assert backup.status(settings)["plain_db"] == str(plain)

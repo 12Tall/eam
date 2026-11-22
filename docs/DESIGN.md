@@ -337,6 +337,13 @@ newest `EAM_BACKUP_KEEP`. Settings → Backups shows the schedule and recent fil
 now* button; a failed scheduled backup raises an alert. Point the folder at an off-site/cloud volume
 and keep the passphrase with that copy — the backup holds the KEK and the escrowed recovery keys.
 
+The database inside the `.eamb` is a consistent snapshot of `eam.db`, still SQLCipher-encrypted. For
+*inspection/reporting* (not recovery) a plain, openable SQLite copy can be produced with
+`python -m eam_server export-db --out FILE` (uses `sqlcipher_export`), or written automatically on each
+scheduled backup via `EAM_BACKUP_PLAIN_DB`. That file is **unencrypted** — it exposes inventory, audit
+and geolocation and the (still KEK-sealed) recovery-key ciphertext — so it must be guarded and is never
+a substitute for the encrypted bundle.
+
 ### 8.3 Storage housekeeping (phase 5)
 
 `housekeep.py` runs a daily sweep (and on *Settings → Storage & cleanup → Clean up now*) to bound the

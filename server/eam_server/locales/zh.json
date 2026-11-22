@@ -436,5 +436,6 @@
   "storage.snapshots_kept": "每台设备保留的清单快照数",
   "storage.rescue_help": "设置保留期后，超过该天数的抢救记录及其服务器端 ZIP 会被自动删除。恢复密钥和审计日志永不自动删除。",
   "storage.now": "立即清理",
-  "storage.now_help": "立即执行每日清理。"
+  "storage.now_help": "立即执行每日清理。",
+  "backup.plain_db": "明文 SQLite 副本（未加密——仅供查看）"
 }

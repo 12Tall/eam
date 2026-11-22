@@ -436,5 +436,6 @@
   "storage.snapshots_kept": "Inventory snapshots per device",
   "storage.rescue_help": "With a retention set, rescue records and their server-side zips older than that are deleted automatically. Recovery keys and audit logs are never auto-deleted.",
   "storage.now": "Clean up now",
-  "storage.now_help": "Runs the daily cleanup immediately."
+  "storage.now_help": "Runs the daily cleanup immediately.",
+  "backup.plain_db": "Plain SQLite copy (unencrypted — inspection only)"
 }

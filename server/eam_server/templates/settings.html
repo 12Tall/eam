@@ -97,6 +97,7 @@
     <dt>{{ t('backup.schedule') }}</dt><dd>{% if backup_status.enabled %}<span class="ok-text">{{ t('backup.every_h', h=backup_status.interval_h) }}</span>{% else %}<span class="muted">{{ t('backup.manual_only') }}</span>{% endif %}</dd>
     <dt>{{ t('backup.folder') }}</dt><dd class="mono small">{{ backup_status.dir }}</dd>
     <dt>{{ t('backup.keep') }}</dt><dd>{{ backup_status.keep }}</dd>
+    {% if backup_status.plain_db %}<dt>{{ t('backup.plain_db') }}</dt><dd class="mono small">{{ backup_status.plain_db }}</dd>{% endif %}
     <dt>{{ t('backup.recent') }}</dt><dd>
       {% for f in backup_status.files %}<div class="mono small">{{ f.name }} · {{ f.size|bytes }} · {{ f.at|dt }}</div>
       {% else %}<span class="muted">{{ t('backup.none') }}</span>{% endfor %}</dd>

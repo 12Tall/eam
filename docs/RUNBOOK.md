@@ -101,6 +101,8 @@ The agent is tamper-protected: a local admin cannot stop or delete it. To remove
 # Backup / restore (restore into an EMPTY data dir, server stopped)
 docker compose exec eam-server python -m eam_server backup  --out /backups/manual.eamb
 docker compose exec eam-server python -m eam_server restore --in /backups/manual.eamb
+# Plain SQLite copy for inspection only (UNENCRYPTED — not a backup; guard the file)
+docker compose exec eam-server python -m eam_server export-db --out /backups/inspect.db
 # New server key generation (devices switch at their next hello)
 docker compose exec eam-server python -m eam_server rotate-keys
 # New enrollment token

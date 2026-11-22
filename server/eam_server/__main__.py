@@ -8,6 +8,7 @@
     python -m eam_server backup --out FILE          encrypted backup of keys, KEK, database, blobs
     python -m eam_server backup --verify FILE       check a backup (passphrase: EAM_BACKUP_PASSPHRASE or prompt)
     python -m eam_server restore --in FILE [--force]
+    python -m eam_server export-db --out FILE        plain (UNENCRYPTED) SQLite copy for inspection only
     python -m eam_server rotate-keys                new server key generation (restart the server afterwards)
 """
 
@@ -21,6 +22,7 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 from sqlmodel import Session, select
 
@@ -135,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     bk.add_argument("--out")
     bk.add_argument("--verify")
     bk.add_argument("--no-kek", action="store_true", help="do not include an EAM_KEK from the environment")
+    ed = sub.add_parser("export-db")
+    ed.add_argument("--out", required=True)
     sub.add_parser("rotate-keys")
     rs = sub.add_parser("restore")
     rs.add_argument("--in", dest="src", required=True)
@@ -152,6 +156,17 @@ def main(argv: list[str] | None = None) -> int:
     keys, engine = _bootstrap(settings)
     if args.cmd == "backup":
         return _backup_cli(settings, args, keys)
+    if args.cmd == "export-db":
+        from . import backup
+        try:
+            counts = backup.export_plain_db(settings, keys.db_key, Path(args.out))
+        except backup.BackupError as e:
+            print("error:", e, file=sys.stderr)
+            return 1
+        print(f"plain SQLite database written to {args.out}: tables {counts}")
+        print("WARNING: this file is UNENCRYPTED (inventory, audit, geolocation, recovery-key ciphertext).")
+        print("Guard it. It is NOT a disaster-recovery backup - use 'backup' for that.")
+        return 0
 
     if args.cmd == "init":
         return 0
