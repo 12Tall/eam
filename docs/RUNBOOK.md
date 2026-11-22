@@ -61,8 +61,11 @@ The agent is tamper-protected: a local admin cannot stop or delete it. To remove
 - [ ] **File endpoint** (for push / agent updates / rescue-to-server): forward a public port on the
       router to `8443`; Settings → *Public file endpoint* → set the public port (and DDNS name).
       The console warns if you are behind CGNAT. (Rescue to file.kiwi needs no port.)
-- [ ] **Broker:** for production switch from the public broker to the private EMQX
-      (`docker compose --profile private-broker`, see README) and forward `8883`.
+- [ ] **Broker:** leave it on the **public broker** (the default — nothing to run or forward). Every
+      message is end-to-end encrypted and signed and topics are rotating opaque tags, so the broker only
+      ever sees ciphertext; no device data leaks. (The only thing it *could* observe is the timing and
+      volume of traffic per tag.) *If you ever run your own, you can switch to the private EMQX
+      (`docker compose --profile private-broker`, see README) and forward `8883` — not required.*
 - [ ] Set the **policy** (Settings): heartbeat, inventory interval, offline auto-lock days,
       silent-after days; optionally *Windows Location* and *require a one-time code for wipes*.
 - [ ] Turn on **Alerts** (Settings) and subscribe on your phone; send a test.
@@ -72,10 +75,19 @@ The agent is tamper-protected: a local admin cannot stop or delete it. To remove
 
 **Agent (per PC):**
 - [ ] Enrollment tokens → create → download `eam-agent.json` (keep *Tamper protection* on).
-- [ ] Build + sign the MSI on the build host: `make package VERSION=... SIGN_PFX=... SIGN_PASS_FILE=...
-      SIGN_TIMESTAMP=http://timestamp.digicert.com` (a real OV/EV certificate, or Defender flags it).
-- [ ] Install: `msiexec /i eam-agent-<version>.msi CONFIG=C:\path\eam-agent.json /qn` (GPO/Intune/RMM).
+- [ ] Build the MSI on the build host: `make package VERSION=...`. **Signing is optional.** With no
+      code-signing certificate the MSI is *unsigned* — fine for machines you deploy to yourself, because
+      the silent admin install below never shows a SmartScreen prompt. Integrity does not rely on it:
+      the agent is a user-mode service (Windows does not block unsigned ones), and auto-updates are
+      verified over the signed MQTT protocol, not by Authenticode.
+- [ ] Install **as administrator, silently** — this is the path that avoids any "unknown publisher"
+      warning: `msiexec /i eam-agent-<version>.msi CONFIG=C:\path\eam-agent.json /qn` (push via
+      GPO / Intune / your RMM). An *interactive* double-click of an unsigned MSI would warn the user, so
+      always push it. Tamper protection stays on whether or not the build is signed.
 - [ ] Console → Enrollments → **Approve**. Confirm inventory, TPM and BitLocker appear.
+- [ ] *(Only if you later buy an OV/EV certificate)* add `SIGN_PFX=... SIGN_PASS_FILE=...
+      SIGN_TIMESTAMP=http://timestamp.digicert.com` to `make package`; signed builds also gain
+      publisher-pinned updates. Not needed for the setup above.
 
 **Before trusting it on the real fleet:**
 - [ ] On **one spare laptop** with a real TPM + Secure Boot, run a full drill: enable BitLocker,
@@ -144,8 +156,10 @@ docker compose exec eam-server python -m eam_server create-token --label office 
       的卷），口令与该副本一起保管。设置 → 备份 → 「立即备份」确认一次。丢失 `data/` = 丢失所有恢复密钥和整个设备群。
 - [ ] **文件端点**（推送 / 代理更新 / 抢救到服务器）：在路由器上把公网端口转发到 `8443`；设置 →「公网文件端点」
       填写公网端口（和 DDNS）。若处于运营商级 NAT（CGNAT）控制台会提示。（抢救到 file.kiwi 无需端口。）
-- [ ] **Broker：** 生产环境请从公共 broker 切换到私有 EMQX（`docker compose --profile private-broker`，见 README），
-      并转发 `8883`。
+- [ ] **Broker：** 保持使用**公共 broker**（默认——无需自建或转发）。所有消息都经过端到端加密与签名，主题为轮换
+      的不透明标签，broker 只能看到密文，不会泄露设备数据。（它唯一可观察的是每个标签的流量时间与大小。）
+      *若将来你自建 broker，可切换到私有 EMQX（`docker compose --profile private-broker`，见 README）并转发
+      `8883`——非必需。*
 - [ ] 设置**策略**：心跳、清单间隔、离线自动锁定天数、失联天数；可选「Windows 定位」和「擦除需要一次性验证码」。
 - [ ] 开启**告警**并在手机上订阅，发送测试。
 - [ ]（可选）**存储保留**（设置 → 存储与清理）：服务器每天自动清除过期令牌和残留文件。仅当你希望抢救文件的 ZIP
@@ -153,10 +167,15 @@ docker compose exec eam-server python -m eam_server create-token --label office 
 
 **代理（每台电脑）：**
 - [ ] 注册令牌 → 创建 → 下载 `eam-agent.json`（保持「防篡改保护」开启）。
-- [ ] 在构建机上构建并签名 MSI：`make package VERSION=... SIGN_PFX=... SIGN_PASS_FILE=... SIGN_TIMESTAMP=...`
-      （使用正式 OV/EV 证书，否则会被 Defender 拦截）。
-- [ ] 安装：`msiexec /i eam-agent-<版本>.msi CONFIG=C:\path\eam-agent.json /qn`（GPO/Intune/RMM）。
+- [ ] 在构建机上构建 MSI：`make package VERSION=...`。**签名为可选项。** 没有代码签名证书时 MSI 为*未签名*——
+      对于你自行部署的机器没有问题，因为下面的静默管理员安装不会弹出 SmartScreen 提示。完整性不依赖它：代理是
+      用户态服务（Windows 不会拦截未签名的用户态服务），自动更新通过已签名的 MQTT 协议校验，而非 Authenticode。
+- [ ] **以管理员身份静默安装**——这是避免「未知发布者」提示的方式：`msiexec /i eam-agent-<版本>.msi
+      CONFIG=C:\path\eam-agent.json /qn`（通过 GPO / Intune / RMM 推送）。*交互式*双击未签名 MSI 会提示用户，
+      因此务必推送安装。无论是否签名，防篡改保护始终开启。
 - [ ] 控制台 → 注册审批 → **批准**。确认清单、TPM 和 BitLocker 已显示。
+- [ ] *（仅当你将来购买 OV/EV 证书时）* 在 `make package` 中加上 `SIGN_PFX=... SIGN_PASS_FILE=...
+      SIGN_TIMESTAMP=http://timestamp.digicert.com`；已签名的构建还会获得发布者绑定的更新校验。上述部署无需此项。
 
 **在正式用于设备群之前：**
 - [ ] 在**一台备用笔记本**（带真实 TPM + Secure Boot）上完整演练：启用 BitLocker、恢复锁定→输入密钥→解锁，再做
