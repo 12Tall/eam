@@ -16,7 +16,7 @@ No cross-platform agent, multi-tenant service or directory-service integration i
 | GitHub CI | Go/Python tests, static checks, Windows cross-build, Compose and server image build |
 | Encrypted backup and restore | Existing unit tests; not a complete disaster-recovery exercise |
 | Alerts | Optional ntfy delivery; current implementation is a single background POST |
-| Database schema evolution | Current implementation creates tables and adds missing columns |
+| Database schema evolution | M1 local implementation: explicit versions/offline migrations; pending exact-commit CI |
 | Windows installation and device functions | Historical VM reports predate the rename; fresh acceptance is still required |
 
 The old gap report is historical: CI and shared identity are already delivered, not future work.
@@ -48,7 +48,7 @@ Any accepted exception must have an owner, rationale, review date and compensati
 
 | Item | Treatment |
 | --- | --- |
-| SQLCipher database | Consistent database snapshot; preserve encryption and later schema-version metadata |
+| SQLCipher database | Consistent snapshot, encryption, user_version and migration history |
 | Server identity generations and session secret | Include `keys.json` in the encrypted bundle |
 | KEK | Follow runtime source precedence: `EAM_KEK`, otherwise the on-disk key |
 | `--no-kek` | Existing CLI semantics: exclude an environment-provided KEK, not the on-disk key |
@@ -118,7 +118,7 @@ Supported deployment: one EAM server instance plus cooperating CLI processes on 
 using SQLCipher WAL and a local data filesystem with working POSIX `flock` and hard links.
 All processes must run the coordinated version. Multi-host/shared-network data roots and direct file edits are not covered.
 A separate backup destination must support private candidate files and atomic rename; remote backend semantics need acceptance.
-The stable `.eam-maintenance.lock` inode must not be removed while processes using that data directory are active.
+Do not remove `.eam-maintenance.lock` or `.eam-runtime.lock` while processes using that data directory are active.
 
 Capture order:
 
@@ -165,9 +165,12 @@ Concurrency acceptance uses synthetic data, threads, isolated CLI processes and 
 
 ## 4. Database migration contract
 
-Replace implicit production schema guessing with an explicit schema version and an ordered migration registry.
-A migration records a stable ID, source/target version and completion only after its transaction commits.
-The existing unversioned EAM schema needs an inspected baseline transition, not an assumed version number.
+Approved policy: existing databases are validated on startup, not implicitly upgraded or converted from plaintext.
+
+M1 uses `PRAGMA user_version` and the `eam_schema_history` journal, separate from product/protocol versions.
+
+The journal stores each stable migration ID, source/target version, statement checksum and application timestamp.
+Its rows and the version marker become visible only when the schema transaction commits.
 
 - Fresh installation creates the current supported schema through the same registry.
 - A known prior schema upgrades only after a verified recoverable snapshot and exclusive migration ownership.
@@ -180,6 +183,48 @@ The existing unversioned EAM schema needs an inspected baseline transition, not 
 
 Acceptance covers fresh creation, inspected legacy schemas, repeat startup, interrupted migration and unsupported versions.
 All development tests use disposable encrypted databases. Existing project/VM databases are not migration fixtures.
+
+### 4.1 Supported baseline and immutable history
+
+- `schema_migrations/0001_eam_baseline.json` freezes the complete c4ac0bb EAM schema (12 business tables and indexes).
+- Schema v1 adds the version journal. Fresh creation and adoption use the same ordered registry.
+- Adoption recognises the exact complete encrypted unversioned schema, then records v1 without rebuilding business tables.
+- Missing columns/indexes, extra objects, schema drift or changed history checksums cause refusal, not guessed repairs.
+- Recognition compares stored SQL declarations; hand-built equivalent variants can require compatibility review.
+- Historical plaintext/partial schemas need a separately reviewed import path; M1 does not convert them in place.
+- Historical DDL must not track future ORM changes. A new model change requires a new ordered migration.
+- Tests pin the baseline checksum and compare the current registry's application schema with the current ORM models.
+
+### 4.2 Offline ownership and verified backup gate
+
+- `db-status` inspects structure/version without bootstrap, key generation, workers or migration.
+- Automatic first bootstrap requires an empty data directory (apart from coordination files).
+- A missing database beside existing files is a recovery-review error, not permission to create an empty replacement.
+- Existing stores with missing keys are refused; pool reconnects also refuse a disappeared database.
+- `backup --out` reads existing keys/data without bootstrap, so a recognised unversioned source can be preserved.
+- `migrate --offline --backup FILE` requires explicit operator acknowledgement that all services/writers are stopped.
+- `.eam-runtime.lock` gives serving processes, normal CLI operations and physical DBAPI connections shared ownership.
+- Migration takes exclusive lifecycle ownership and fails immediately if cooperating users remain, even if idle.
+- Pool disposal does not release checked-out connections; reconnecting pools must revalidate the schema.
+- This lifecycle lease spans preflight, backup verification and migration; it is not the short live-snapshot gate.
+- The backup must use a new filename and pass complete offline recovery verification before any upgrade DDL runs.
+- Atomic non-overwriting publication requires hard-link support in that backup destination, not just in the data root.
+- SQLite data-version/inode rechecks reject detected source changes during backup; direct external writers remain unsupported.
+- DDL, history and version updates share one explicit transaction; no `executescript` or implicit per-step commits.
+- Repeating an already-current upgrade is a no-op, without creating or overwriting a backup.
+- Restore also requires exclusive lifecycle ownership, including when `--force` is used.
+
+All old binaries and direct SQL/file tools must be stopped: a new lock cannot detect clients that do not implement it.
+
+Offline maintenance can exceed the capture timeout. Plan its window and scratch capacity separately.
+
+Handled pre-commit failures roll back the schema transaction; the verified pre-upgrade bundle is retained.
+
+After process loss or commit/I/O errors, inspect version/history before retrying; do not assume an automatic rollback completed.
+
+Tests cover transaction interruption and synthetic process termination with WAL, not hardware power-loss durability.
+
+No migration command starts services, sends alerts or resumes endpoint commands.
 
 ## 5. Durable alert delivery contract
 

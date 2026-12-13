@@ -58,6 +58,10 @@ make agent-linux && ./dist/eam-agent-linux run --config dev-agent.json --data-di
 
 ## Deploy the server (office server, Docker)
 
+New installations need an empty data directory. Existing stores are **not silently upgraded on startup**.
+Before updating an existing store, follow the [offline schema upgrade procedure](docs/RUNBOOK.md#database-schema-upgrades-offline).
+Preserve the original database, keys and backups; unknown/older partial schemas require review rather than automatic repair.
+
 ```bash
 cp .env.example .env        # set EAM_ADMIN_PASSWORD, EAM_LAN_BIND=<server LAN IP>, TZ
 mkdir -p data && docker compose up -d --build

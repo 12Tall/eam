@@ -104,7 +104,8 @@ Silent installation is not a publisher-trust or integrity check.
 ```bash
 # Backup / restore (restore into an EMPTY data dir, server stopped)
 docker compose exec eam-server python -m eam_server backup  --out /backups/manual.eamb
-docker compose exec eam-server python -m eam_server restore --in /backups/manual.eamb
+# One-off restore job: all services stopped, restore-target must be a new empty directory.
+docker compose run --rm --no-deps -v "$PWD/restore-target:/data" eam-server python -m eam_server restore --in /backups/manual.eamb
 # Plain SQLite copy for inspection only (UNENCRYPTED — not a backup; guard the file)
 docker compose exec eam-server python -m eam_server export-db --out /backups/inspect.db
 # New server key generation (devices switch at their next hello)
@@ -116,7 +117,8 @@ docker compose exec eam-server python -m eam_server create-token --label office 
 ### Coordinated backup capture
 
 Use one server instance and cooperating CLI processes on the same Linux/POSIX host and local filesystem.
-The data/blob filesystem must support hard links and `flock`; do not delete `.eam-maintenance.lock` while processes run.
+The data/blob filesystem must support hard links and `flock`.
+Do not delete `.eam-maintenance.lock` or `.eam-runtime.lock` while processes run.
 `EAM_BACKUP_SNAPSHOT_TIMEOUT_S` overrides the default 30-second admission/capture budget (blank uses Settings).
 Writes may wait briefly; read-only queries can continue. Long in-flight writes may make a backup attempt time out.
 Compression, encryption and offline verification run after capture releases writes; only a verified candidate is published.
@@ -139,6 +141,34 @@ The command restores only into a private temporary directory, checks database in
 content hashes, then cleans up on success or handled failure. It does not use the live data directory or start workers.
 Allow enough private scratch space. Success is not a live recovery drill or proof of a consistent online snapshot.
 `backup --verify FILE` remains the cheaper archive-only check; select only one backup mode per invocation.
+
+### Database schema upgrades (offline)
+
+A fresh empty data directory initialises automatically; existing databases must have a supported structure/version.
+Normal startup no longer adds columns or converts plaintext databases. Missing preserved keys are not regenerated.
+If the database is missing but other files remain, preserve the directory for recovery review; do not empty it blindly.
+
+In the installed server Python environment, select the intended `EAM_DATA_DIR` and original external `EAM_KEK` if used.
+
+```bash
+# Read-only inspection; does not start workers or modify schema.
+python -m eam_server db-status
+# ONLY after stopping all services and other writers, including old binaries:
+python -m eam_server migrate --offline --backup /backups/pre-upgrade-UNIQUE.eamb
+python -m eam_server db-status
+```
+
+- Use a new backup filename in an existing private directory with sufficient capacity and hard-link support.
+- Provide the passphrase through the secure prompt or managed `EAM_BACKUP_PASSPHRASE`, not a command-line argument.
+- The entire recovery bundle is verified before upgrade DDL. Existing recovery artifacts are never overwritten.
+- The complete c4ac0bb encrypted unversioned schema is recognised; older partial/plaintext schemas are not guessed.
+- A busy ownership error means another cooperating process/connection remains; stop it, never delete the lock files.
+- `--offline` is an acknowledgement, not a command that stops services or detects old/uncoordinated processes.
+- After failure, keep the data offline and inspect `db-status` before retrying with a new backup filename.
+- After interrupted I/O, preserve database/journal files; do not manually edit user_version or migration history.
+- Downgrade requires a verified backup and matching application version, restored to an empty offline target.
+- Do not run pre-governance binaries against a versioned store: those binaries cannot enforce newer-version refusal.
+- Starting services and validating device connectivity are separate, explicitly authorised operations.
 
 ---
 
@@ -221,7 +251,7 @@ Allow enough private scratch space. Success is not a live recovery drill or proo
 ## 5. 协调快照与离线验证
 
 协调快照支持同一 Linux/POSIX 主机上的单实例服务器与协作 CLI，要求本地文件系统支持硬链接和 `flock`。
-进程运行时不要删除 `.eam-maintenance.lock`。
+进程运行时不要删除 `.eam-maintenance.lock` 或 `.eam-runtime.lock`。
 `EAM_BACKUP_SNAPSHOT_TIMEOUT_S` 可覆盖默认 30 秒的等待/捕获预算；留空使用 Settings 中的统一默认值。
 捕获时写入可能短暂等待，只读查询可继续；长事务或上传可使本次备份超时，而不是被强制中断。
 压缩、加密与离线完整验证在释放写入后执行，只有通过验证的候选才替换正式备份；失败保留旧备份。
@@ -241,3 +271,26 @@ python -m eam_server backup --check-recovery /path/to/snapshot.eamb
 不使用现有数据目录，不启动工作器，不投递告警或设备命令。应预留足够临时空间。
 成功仅证明离线检查项通过，不代表在线快照原子性、整机恢复或设备连接已验收。
 `backup --verify FILE` 仍只验证归档；每次调用只能选择一种备份模式。
+
+## 6. 数据库版本与离线升级
+
+新的空数据目录可自动初始化；已有库启动只校验结构/版本，不再自动补列或转换明文库，也不补造丢失的密钥。
+若目录仍有文件但数据库缺失，应保留并核查恢复方案；不会静默创建替代库，也不要盲目清空目录。
+在已安装依赖的服务器 Python 环境中，先确认 `EAM_DATA_DIR` 指向目标目录；如使用外部 KEK，提供原始 `EAM_KEK`。
+
+```bash
+python -m eam_server db-status
+# 先停止全部服务和写入工具，包括旧版本程序，再显式确认离线：
+python -m eam_server migrate --offline --backup /backups/pre-upgrade-UNIQUE.eamb
+python -m eam_server db-status
+```
+
+- 备份目录须已存在、权限私有、空间充足并支持硬链接；每次尝试选择新的文件名。
+- 口令通过安全提示或受管理的 `EAM_BACKUP_PASSPHRASE` 提供，不放在命令行参数中。
+- 升级前完整验证恢复包，不覆盖已有副本；DDL、版本号与迁移记录在同一事务内提交。
+- 当前识别 c4ac0bb 的完整加密未版本化结构；更旧的缺列/明文结构须单独审查，不自动猜测转换。
+- 占用错误表示协作进程或连接仍活跃；应停止使用方，不能删除锁文件强行绕过。
+- `--offline` 只是操作员确认，不会替你停服务，也无法发现未实现该锁协议的旧程序或外部写入工具。
+- 失败后保持离线并检查版本/记录；I/O 中断后保留数据库和日志文件，不手改版本号，不盲目重试。
+- 回退须用匹配版本及已验证备份恢复到空目录；不能直接用不具备版本治理的旧程序打开新版库。
+- 服务启动与设备连接验证另需明确授权；上述流程不代表已完成真实迁移或整机恢复验收。

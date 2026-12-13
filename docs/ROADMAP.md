@@ -35,7 +35,7 @@ Server (`server/`)
 Security hardening (added 2026-11-19)
 - [x] Protocol v2: rotating per-device topic tags (no device id in topics, envelopes or client ids), anonymous enrollment, 1 KiB padding buckets
 - [x] TLS for every broker incl. dev/test (private test CA, `broker_ca` in agent config, `EAM_BROKER_CA` on the server)
-- [x] Server database encrypted at rest (SQLCipher, key derived from KEK; automatic migration of v0.1 plaintext DB)
+- [x] Server database encrypted at rest (SQLCipher, key derived from KEK; historical automatic plaintext conversion retired by M1)
 
 Verification
 - [x] Go unit tests, `GOOS=windows go vet`, Windows cross-compile
@@ -123,18 +123,19 @@ Keys, backup, broker, location
       against real EMQX 5.8) — chosen instead of per-device mTLS: no certificates to issue, rotates daily
 - [x] Windows Location behind `policy.location_windows` (System.Device.Location as SYSTEM; the reason is reported
       when there is no fix — in the VM: device consent "Deny")
-- [x] Small schema migration helper (new columns on existing tables)
+- [x] Historical small schema helper (automatic missing-column additions; replaced by M1's explicit offline policy)
 ## Production-readiness follow-up (current)
 
 Design and acceptance contracts: [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md).
 The production target is approved; this does not mark the following implementation or release gates complete.
 B1 was published in `ba1b774`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49113159332).
 B2a was published in `b181672`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49114330439).
-B2b is implemented locally and awaits exact-commit CI/publication. Neither implies whole-system recovery acceptance.
+B2b was published in `c4ac0bb`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49118795762).
+M1 is implemented locally and awaits exact-commit CI/publication. These do not imply whole-system recovery acceptance.
 
 - [x] Backup configuration coverage, active-key source consistency and shared restore preflight (B1)
 - [x] Offline recovery verification in a private temporary directory (B2a)
-- [ ] Coordinated live-backup consistency (B2b)
+- [x] Coordinated live-backup consistency within the documented single-host scope (B2b)
 - [ ] Explicit schema versions, ordered migrations and failure recovery (M1)
 - [ ] Durable alert outbox, bounded retries and delivery status (N1)
 - [ ] Health, retention, capacity targets and reproducible release evidence (O1)

@@ -1,9 +1,12 @@
 import sqlite3
 
-from sqlmodel import Session, select
+import pytest
+
+from sqlmodel import Session
 
 from eam_server.db import make_engine
-from eam_server.models import AuditLog, User
+from eam_server.schema import SchemaError
+from eam_server.models import AuditLog
 
 
 def test_database_is_encrypted_at_rest(env):
@@ -23,7 +26,7 @@ def test_database_is_encrypted_at_rest(env):
         assert "not a database" in str(e) or "file is not" in str(e)
 
 
-def test_plaintext_database_is_migrated(tmp_path, env):
+def test_plaintext_database_is_not_silently_converted(tmp_path, env):
     _, keys, _ = env
     path = tmp_path / "old.db"
     con = sqlite3.connect(path)
@@ -33,14 +36,13 @@ def test_plaintext_database_is_migrated(tmp_path, env):
                 "VALUES ('legacy', 'h', 'admin', 'en', 0, '2026-01-01 00:00:00')")
     con.commit()
     con.close()
-    engine = make_engine(path, keys.db_key)
-    with Session(engine) as s:
-        assert s.exec(select(User.username)).all() == ["legacy"]
-    engine.dispose()
-    assert not path.read_bytes().startswith(b"SQLite format 3")
+    before = path.read_bytes()
+    with pytest.raises(SchemaError, match="plaintext"):
+        make_engine(path, keys.db_key)
+    assert path.read_bytes() == before
 
 
-def test_new_columns_are_added_to_existing_tables(env):
+def test_schema_drift_is_not_silently_repaired(env):
     settings, keys, engine = env
     from eam_server.db import _connect, make_engine
     conn = _connect(settings.db_path, keys.db_key)
@@ -51,8 +53,7 @@ def test_new_columns_are_added_to_existing_tables(env):
                  "'s', 'b', '2026-01-01', 0, 1, 0, 0, 0, '', '{}', 0, '', '', '', '', '', '')")
     conn.commit()
     conn.close()
-    engine2 = make_engine(settings.db_path, keys.db_key)
-    from sqlmodel import Session
-    from eam_server.models import Device
-    with Session(engine2) as s:
-        assert s.get(Device, "d1").server_gen == 0
+    before = settings.db_path.read_bytes()
+    with pytest.raises(SchemaError, match="structure"):
+        make_engine(settings.db_path, keys.db_key)
+    assert settings.db_path.read_bytes() == before

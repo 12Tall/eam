@@ -36,7 +36,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import identity
 from .config import NOTIFY_CONFIG_FILENAME, Settings, load_keys, read_kek_source, validate_snapshot_timeout
-from .maintenance import LOCK_FILENAME, SnapshotTimeout, capture, remaining
+from .maintenance import LOCK_FILENAMES, SnapshotTimeout, capture, offline, remaining
 
 MAGIC = b"EAMBAK1\x00"
 CHUNK = 1 << 20
@@ -171,7 +171,7 @@ def _encrypt(buf, fileobj, passphrase: str) -> None:
 def _validate_output(settings: Settings, out: Path) -> Path:
     out = Path(out)
     target = out.resolve()
-    protected = {(settings.data_dir / name).resolve() for name in (*ARCHIVE_ROOT_FILES, LOCK_FILENAME)}
+    protected = {(settings.data_dir / name).resolve() for name in (*ARCHIVE_ROOT_FILES, *LOCK_FILENAMES)}
     protected.update(Path(str(settings.db_path) + suffix).resolve() for suffix in ("-wal", "-shm"))
     protected.add(settings.db_path.with_suffix(".enc.tmp").resolve())
     if target in protected or target.is_relative_to(settings.blob_dir.resolve()):
@@ -179,8 +179,11 @@ def _validate_output(settings: Settings, out: Path) -> Path:
     return out
 
 
-def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, include_kek: bool = True) -> dict:
+def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, include_kek: bool = True,
+           *, overwrite: bool = True) -> dict:
     out = _validate_output(settings, out)
+    if not overwrite and out.exists():
+        raise BackupError("pre-migration backup must use a new output file")
     if len(passphrase) < MIN_PASSPHRASE:
         raise BackupError(f"passphrase must have at least {MIN_PASSPHRASE} characters")
     try:
@@ -208,7 +211,13 @@ def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, includ
                     os.fsync(f.fileno())
             check_recovery(candidate, passphrase, external_kek=captured_kek)
         # Finish staging cleanup before publication; a cleanup error must not replace out.
-        os.replace(candidate, out)
+        if overwrite:
+            os.replace(candidate, out)
+        else:
+            # Candidate and destination share a directory/filesystem. link() publishes
+            # atomically without clobbering an existing recovery artifact.
+            os.link(candidate, out)
+            candidate.unlink()
         candidate = None
     except SnapshotTimeout as e:
         raise BackupError("snapshot capture timed out; previous backup retained") from e
@@ -254,6 +263,8 @@ def export_plain_db(settings, db_key: bytes, out: Path) -> dict[str, int]:
     try:
         src.execute(f"ATTACH DATABASE '{tmp}' AS plain KEY ''")  # empty key = no encryption
         src.execute("SELECT sqlcipher_export('plain')")
+        version = src.execute("PRAGMA user_version").fetchone()[0]
+        src.execute(f"PRAGMA plain.user_version={version}")
         src.execute("DETACH DATABASE plain")
         tables = [r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
         counts = {t: src.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
@@ -412,7 +423,7 @@ def check_recovery(path: Path, passphrase: str, *, external_kek: str | None = No
 
 
 def _require_empty(data: Path, force: bool) -> None:
-    if data.exists() and not force and (not data.is_dir() or any(p.name != LOCK_FILENAME for p in data.iterdir())):
+    if data.exists() and not force and (not data.is_dir() or any(p.name not in LOCK_FILENAMES for p in data.iterdir())):
         raise BackupError("restore target already contains data; use an empty directory (stop the server first)")
 
 
@@ -424,7 +435,7 @@ def restore(settings: Settings, path: Path, passphrase: str, force: bool = False
         manifest = _manifest(tar)
         # Restore is an explicit OFFLINE operation, not a timed live snapshot.
         # Recheck after admission to avoid two restore processes both seeing an empty target.
-        with capture(data, None):
+        with offline(data), capture(data, None):
             _require_empty(data, force)
             (data / "blobs").mkdir(exist_ok=True)
             for member in tar.getmembers():

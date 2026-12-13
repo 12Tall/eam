@@ -11,6 +11,8 @@
     python -m eam_server restore --in FILE [--force]
     python -m eam_server export-db --out FILE        plain (UNENCRYPTED) SQLite copy for inspection only
     python -m eam_server rotate-keys                new server key generation (restart the server afterwards)
+    python -m eam_server db-status                  read-only schema/version inspection, no bootstrap
+    python -m eam_server migrate --offline --backup FILE  offline upgrade with a new verified recovery bundle
 """
 
 from __future__ import annotations
@@ -27,12 +29,14 @@ from pathlib import Path
 
 from sqlmodel import Session, select
 
+from . import schema
 from . import services as svc
 from .auth import hash_password
 from .config import Settings, init_keys, load_keys
 from .db import make_engine
 from .models import ROLES, User
-from .maintenance import mutation
+from .maintenance import LOCK_FILENAMES, MaintenanceBusy, mutation, runtime_use
+from .migrate import existing_keys
 
 
 def _bootstrap(settings: Settings):
@@ -41,22 +45,32 @@ def _bootstrap(settings: Settings):
 
 
 def _bootstrap_state(settings: Settings):
-    created = init_keys(settings)
-    keys = load_keys(settings)
+    if settings.db_path.exists() or settings.db_path.is_symlink():
+        created = False
+        keys = existing_keys(settings)  # never regenerate identities/KEK beside an existing database
+    else:
+        if any(p.name not in LOCK_FILENAMES for p in settings.data_dir.iterdir()):
+            raise schema.SchemaError("database missing from a nonempty data directory; preserve it for recovery review")
+        created = init_keys(settings)
+        keys = load_keys(settings)
     engine = make_engine(settings.db_path, keys.db_key)
-    if created:
-        print(f"initialised data dir {settings.data_dir} (tenant {keys.tenant})")
-        print("IMPORTANT: back up keys.json and kek.key — losing them means losing control of every agent.")
-    # First-start admin from environment (Docker convenience).
-    admin_user, admin_pw = os.environ.get("EAM_ADMIN_USER"), os.environ.get("EAM_ADMIN_PASSWORD")
-    if admin_user and admin_pw:
-        with Session(engine) as s:
-            if s.exec(select(User)).first() is None:
-                s.add(User(username=admin_user, password_hash=hash_password(admin_pw), role="admin"))
-                svc.audit(s, "system", "user.create", admin_user, {"role": "admin", "source": "env"})
-                s.commit()
-                print(f"created initial admin user {admin_user!r}")
-    return keys, engine
+    try:
+        if created:
+            print(f"initialised data dir {settings.data_dir} (tenant {keys.tenant})")
+            print("IMPORTANT: back up keys.json and kek.key — losing them means losing control of every agent.")
+        # First-start admin only AFTER schema validation (Docker convenience).
+        admin_user, admin_pw = os.environ.get("EAM_ADMIN_USER"), os.environ.get("EAM_ADMIN_PASSWORD")
+        if admin_user and admin_pw:
+            with Session(engine) as s:
+                if s.exec(select(User)).first() is None:
+                    s.add(User(username=admin_user, password_hash=hash_password(admin_pw), role="admin"))
+                    svc.audit(s, "system", "user.create", admin_user, {"role": "admin", "source": "env"})
+                    s.commit()
+                    print(f"created initial admin user {admin_user!r}")
+        return keys, engine
+    except BaseException:
+        engine.dispose()
+        raise
 
 
 async def _serve(settings: Settings, keys, engine, args) -> None:
@@ -130,10 +144,23 @@ def _backup_cli(settings: Settings, args, keys) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except (schema.SchemaError, MaintenanceBusy) as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="eam-server")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
     sub.add_parser("info")
+    sub.add_parser("db-status")
+    mg = sub.add_parser("migrate")
+    mg.add_argument("--offline", action="store_true", required=True,
+                    help="confirm all services and other writers, including older binaries, have been stopped")
+    mg.add_argument("--backup", type=Path, required=True, help="new recovery bundle; existing files are never overwritten")
     cu = sub.add_parser("create-user")
     cu.add_argument("username")
     cu.add_argument("--role", choices=ROLES, default="admin")
@@ -167,17 +194,39 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     if args.cmd in ("restore", "backup") and (args.cmd == "restore" or args.verify or args.check_recovery):
         return _backup_cli(settings, args, None)
-    # Serving must not hold admission for its lifetime, and capture needs an exclusive lease.
-    if args.cmd in {"serve", "backup"}:
-        return _run(settings, args)
-    with mutation(settings.data_dir):
-        return _run(settings, args)
+    if args.cmd == "db-status":
+        from .migrate import status
+        print(json.dumps(status(settings), indent=2))
+        return 0
+    if args.cmd == "migrate":
+        from .backup import BackupError
+        from .migrate import upgrade
+        try:
+            print(json.dumps(upgrade(settings, args.backup, _passphrase(True)), indent=2))
+            return 0
+        except BackupError as e:
+            print("error:", e, file=sys.stderr)
+            return 1
+    # Lifecycle ownership is distinct from the short snapshot gate. An idle server
+    # must still prevent offline migration. Backup must not bootstrap/upgrade a source.
+    with runtime_use(settings.data_dir):
+        if args.cmd == "backup":
+            return _backup_cli(settings, args, existing_keys(settings))
+        if args.cmd == "serve":
+            return _run(settings, args)
+        with mutation(settings.data_dir):
+            return _run(settings, args)
 
 
 def _run(settings: Settings, args) -> int:
     keys, engine = _bootstrap(settings)
-    if args.cmd == "backup":
-        return _backup_cli(settings, args, keys)
+    try:
+        return _run_command(settings, args, keys, engine)
+    finally:
+        engine.dispose()  # release idle pooled-connection lifecycle leases before returning
+
+
+def _run_command(settings: Settings, args, keys, engine) -> int:
     if args.cmd == "export-db":
         from . import backup
         try:

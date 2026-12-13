@@ -387,7 +387,13 @@ Inventory snapshots are capped per device by `policy.snapshots_kept` (default 30
 
 Every state-changing request is written to `audit_log` (actor, action, target, details, client IP).
 
-### 9.2 Data model (SQLite + SQLCipher, WAL — the file is encrypted as a whole; a v0.1 plaintext `eam.db` is migrated automatically on start)
+### 9.2 Data model (SQLite + SQLCipher, WAL)
+
+The database file is encrypted as a whole. Fresh databases use the ordered schema registry.
+Existing databases are validated before startup writes; they are not silently patched or converted from plaintext.
+`db-status` is read-only; `migrate --offline --backup FILE` requires stopped services and a new verified recovery bundle.
+Unknown/newer schemas or mismatched migration history are rejected without business-data writes.
+See the [schema contract and supported baseline](PRODUCTION-READINESS.md#4-database-migration-contract).
 
 | Table | Key columns |
 |-------|-------------|
@@ -399,6 +405,7 @@ Every state-changing request is written to `audit_log` (actor, action, target, d
 | `command` | id (uuid), device_id, action, params, dry_run, status (queued → sent → acked → running → succeeded/failed/expired/cancelled), created_by, timestamps, result |
 | `auditlog` | ts, actor, action, target, detail, ip |
 | `deviceevent` | device_id, ts, kind, detail |
+| `eam_schema_history` | version, source_version, migration_id, checksum, applied_at; committed with user_version |
 
 ### 9.3 Command delivery
 Commands are rows first, messages second. The MQTT worker sends queued commands to online
