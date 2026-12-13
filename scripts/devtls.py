@@ -31,7 +31,7 @@ def ensure(out: Path, ips: list[str] = (), dns: list[str] = ()) -> Path:
         return out
     now = dt.datetime.now(dt.UTC)
     ca_key = ec.generate_private_key(ec.SECP256R1())
-    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "WDGA EAM test CA")])
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "EAM test CA")])
     ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
           .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
           .not_valid_after(now + dt.timedelta(days=825))
@@ -45,7 +45,7 @@ def ensure(out: Path, ips: list[str] = (), dns: list[str] = ()) -> Path:
     sans: list[x509.GeneralName] = [x509.DNSName(d) for d in ("localhost", *dns)]
     sans += [x509.IPAddress(ipaddress.ip_address(i)) for i in ("127.0.0.1", *ips)]
     cert = (x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wdga-eam test broker")]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "eam test broker")]))
             .issuer_name(ca_name).public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=397))
             .add_extension(x509.SubjectAlternativeName(sans), critical=False)

@@ -14,15 +14,16 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/state"
 )
 
 // Tamper protection (DESIGN.md §3.1). A local administrator can still take ownership and undo all
 // of this — the goal is that it takes deliberate effort, and that the server hears about it.
 const (
-	GuardName        = "WdgaEAMGuard"
-	GuardDisplayName = "WDGA Endpoint Asset Management Guard"
-	guardDescription = "Keeps the WDGA EAM agent running and rolls back a failed agent update."
+	GuardName        = identity.WindowsGuardName
+	GuardDisplayName = "Endpoint Asset Management Guard"
+	guardDescription = "Keeps the " + identity.ProductName + " agent running and rolls back a failed agent update."
 
 	// SYSTEM: full control. Administrators, interactive and service users: query only (no stop,
 	// no reconfiguration, no delete, no permission changes).

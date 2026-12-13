@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"wdga-eam/agent/internal/platform"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/platform"
 )
 
 // Stats describes what was (or would be) packed.
@@ -195,7 +196,7 @@ func Pack(ctx context.Context, patterns []string, zipPath, password string, maxB
 func buildReport(patterns, included []string, st *Stats) string {
 	var b strings.Builder
 	host, _ := os.Hostname()
-	fmt.Fprintf(&b, "WDGA EAM file rescue\r\nhost: %s\r\ncreated: %s\r\n\r\nrequested:\r\n", host, time.Now().Format(time.RFC3339))
+	fmt.Fprintf(&b, "%s file rescue\r\nhost: %s\r\ncreated: %s\r\n\r\nrequested:\r\n", identity.ProductName, host, time.Now().Format(time.RFC3339))
 	for _, p := range patterns {
 		fmt.Fprintf(&b, "  %s\r\n", p)
 	}

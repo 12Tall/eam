@@ -1,4 +1,4 @@
-// Package protocol implements the WDGA EAM wire protocol v2 (see docs/PROTOCOL.md):
+// Package protocol implements the EAM wire protocol v2 (see docs/PROTOCOL.md):
 // Ed25519-signed, NaCl-box-encrypted, padded JSON envelopes carried over MQTT, addressed by
 // rotating per-device topic tags so the broker never sees device identities.
 package protocol
@@ -20,13 +20,15 @@ import (
 	"strings"
 	"time"
 
+	"eam/agent/internal/identity"
+
 	"golang.org/x/crypto/curve25519"
 	"golang.org/x/crypto/nacl/box"
 )
 
 const (
 	Version       = 2
-	sigContext    = "wdga-eam/v2"
+	sigContext    = identity.SigningContext
 	MaxEnvelope   = 1 << 20 // 1 MiB on the wire
 	MaxPlaintext  = 8 << 20 // 8 MiB after inflate
 	compressAbove = 512     // bytes; smaller payloads are sent uncompressed
@@ -154,7 +156,7 @@ func LinkKey(id *Identity, peerBoxPub [32]byte) [32]byte {
 	var shared [32]byte
 	box.Precompute(&shared, &peerBoxPub, &id.BoxPriv)
 	m := hmac.New(sha256.New, shared[:])
-	m.Write([]byte("wdga-eam/link/v2"))
+	m.Write([]byte(identity.LinkContext))
 	var out [32]byte
 	copy(out[:], m.Sum(nil))
 	return out
@@ -171,11 +173,11 @@ func Tag(linkKey [32]byte, epoch int64) string {
 }
 
 // MQTTPassword is the broker password for a private broker (PROTOCOL.md §1.1): username = tag,
-// password = base64url(HMAC-SHA256(link key, "wdga-eam/mqtt/v1|" + tag)[:24]). The server
+// password = base64url(HMAC-SHA256(link key, "eam/mqtt/v1|" + tag)[:24]). The server
 // recomputes it from the same link key; nothing new has to be issued or stored.
 func MQTTPassword(linkKey [32]byte, tag string) string {
 	m := hmac.New(sha256.New, linkKey[:])
-	m.Write([]byte("wdga-eam/mqtt/v1|" + tag))
+	m.Write([]byte(identity.MqttAuthContext + tag))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:24])
 }
 

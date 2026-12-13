@@ -1,4 +1,4 @@
-# WDGA EAM test-VM job runner (this project only).
+# EAM test-VM job runner (this project only).
 # Runs \\host.lan\Data\jobs\<id>.ps1 once each; output -> \\host.lan\Data\results\<id>\.
 $ErrorActionPreference = 'Continue'
 $Share = '\\host.lan\Data'

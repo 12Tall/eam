@@ -13,7 +13,7 @@ const stateFileName = "state.bin"
 const cryptprotectLocalMachine = 0x4
 const cryptprotectUIForbidden = 0x1
 
-var entropy = []byte("wdga-eam agent state v1")
+var entropy = []byte("eam agent state v1")
 
 func blob(b []byte) *windows.DataBlob {
 	if len(b) == 0 {

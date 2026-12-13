@@ -36,24 +36,24 @@ ROOT = Path(__file__).resolve().parents[1]
 HTTP_PORT, ENDPOINT_PORT = 18094, 18447
 ADMIN_PW = "winvm-test4-admin-pw"
 V1, V_CRASH, V2 = "0.4.0-vm", "0.4.0-vm+crashtest", "0.4.0-vm2"
-EXE = r"C:\Program Files\WdgaEAM\eam-agent.exe"
+EXE = r"C:\Program Files\EAM\eam-agent.exe"
 
 ADMIN_TAMPER = r'''
 $r = [ordered]@{}
-$o = & sc.exe stop WdgaEAM 2>&1;                 $r.sc_stop = $LASTEXITCODE
-$o = & sc.exe config WdgaEAM start= disabled 2>&1; $r.sc_config = $LASTEXITCODE
-$o = & sc.exe delete WdgaEAM 2>&1;               $r.sc_delete = $LASTEXITCODE
-$o = & sc.exe stop WdgaEAMGuard 2>&1;            $r.guard_stop = $LASTEXITCODE
-try { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\WdgaEAM -Name Start -Value 4 -ErrorAction Stop; $r.registry = 'written' } catch { $r.registry = 'denied' }
-try { Remove-Item 'C:\Program Files\WdgaEAM\eam-agent.exe' -Force -ErrorAction Stop; $r.binary = 'deleted' } catch { $r.binary = 'denied' }
-try { [IO.File]::WriteAllText('C:\ProgramData\WdgaEAM\state.bin', 'x'); $r.state = 'written' } catch { $r.state = 'denied' }
-$out = & 'C:\Program Files\WdgaEAM\eam-agent.exe' uninstall 2>&1 | Out-String; $r.uninstall_exit = $LASTEXITCODE
+$o = & sc.exe stop EAM 2>&1;                 $r.sc_stop = $LASTEXITCODE
+$o = & sc.exe config EAM start= disabled 2>&1; $r.sc_config = $LASTEXITCODE
+$o = & sc.exe delete EAM 2>&1;               $r.sc_delete = $LASTEXITCODE
+$o = & sc.exe stop EAMGuard 2>&1;            $r.guard_stop = $LASTEXITCODE
+try { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\EAM -Name Start -Value 4 -ErrorAction Stop; $r.registry = 'written' } catch { $r.registry = 'denied' }
+try { Remove-Item 'C:\Program Files\EAM\eam-agent.exe' -Force -ErrorAction Stop; $r.binary = 'deleted' } catch { $r.binary = 'denied' }
+try { [IO.File]::WriteAllText('C:\ProgramData\EAM\state.bin', 'x'); $r.state = 'written' } catch { $r.state = 'denied' }
+$out = & 'C:\Program Files\EAM\eam-agent.exe' uninstall 2>&1 | Out-String; $r.uninstall_exit = $LASTEXITCODE
 $r.uninstall_msg = ($out -replace '\s+', ' ').Trim()
 try { Stop-Process -Name eam-agent -Force -ErrorAction Stop; $r.kill = 'killed' } catch { $r.kill = 'denied' }
 Start-Sleep 25
-$r.agent = [string](Get-Service WdgaEAM).Status
-$r.guard = [string](Get-Service WdgaEAMGuard).Status
-$r.start_mode = [string](Get-CimInstance Win32_Service -Filter "Name='WdgaEAM'").StartMode
+$r.agent = [string](Get-Service EAM).Status
+$r.guard = [string](Get-Service EAMGuard).Status
+$r.start_mode = [string](Get-CimInstance Win32_Service -Filter "Name='EAM'").StartMode
 'RESULT=' + (ConvertTo-Json -Compress $r)
 '''
 
@@ -176,7 +176,7 @@ def run_test4(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
         loc = inv.get("location") or {}
         check("Windows Location queried (fix, or the reason why not)", loc.get("source") == "windows" or loc_err,
               loc if loc.get("source") == "windows" else loc_err[:1])
-        st = winvm.run_ps("(Get-Service WdgaEAM).Status; (Get-Service WdgaEAMGuard).Status; icacls 'C:\\Program Files\\WdgaEAM'")
+        st = winvm.run_ps("(Get-Service EAM).Status; (Get-Service EAMGuard).Status; icacls 'C:\\Program Files\\EAM'")
         check("agent + guard services running", st.count("Running") >= 2, " ".join(st.split()[:2]))
 
         # ------------------------------------------------------------------ B
@@ -197,18 +197,18 @@ def run_test4(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
 
         # ------------------------------------------------------------------ C
         print("\n== C. tampering as SYSTEM (an administrator who took ownership)")
-        ok, res = command("script.run", shell="cmd", timeout_s="60", script="sc.exe config WdgaEAM start= disabled")
+        ok, res = command("script.run", shell="cmd", timeout_s="60", script="sc.exe config EAM start= disabled")
         check("service disabled (as SYSTEM)", ok, (res.get("data") or {}).get("stdout", "")[:80])
         wait("guard reset the start type + alert reached the console", lambda: "agent.tamper.start_type" in events(), timeout=240, every=5)
         hello = device().last_hello_ts
         ok, res = command("script.run", shell="powershell", timeout_s="60",
-                          script="Start-Process cmd.exe -ArgumentList '/c','ping -n 6 127.0.0.1 >nul & sc.exe stop WdgaEAM' -WindowStyle Hidden")
+                          script="Start-Process cmd.exe -ArgumentList '/c','ping -n 6 127.0.0.1 >nul & sc.exe stop EAM' -WindowStyle Hidden")
         check("delayed service stop scheduled (as SYSTEM)", ok)
         wait("agent stopped and was restarted by the guard (new hello)", lambda: device().online and device().last_hello_ts > hello,
              timeout=300, every=3)
         wait("alerts: service stopped + guard restarted it", lambda: {"agent.tamper.service_stopped", "agent.tamper.restarted"} <= set(events()),
              timeout=240, every=5)
-        mode = winvm.run_ps("(Get-CimInstance Win32_Service -Filter \"Name='WdgaEAM'\").StartMode")
+        mode = winvm.run_ps("(Get-CimInstance Win32_Service -Filter \"Name='EAM'\").StartMode")
         check("start type back to automatic", "Auto" in mode, mode.strip())
         page = c.get("/devices").text
         check("console flags the device", "tamper alert" in page)
@@ -222,7 +222,7 @@ def run_test4(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
              and device().agent_version == V1, timeout=600, every=5)
         wait("console told: rollback + update failed", lambda: {"agent.update.rollback", "agent.agent.update_failed"} <= set(events()),
              timeout=240, every=5)
-        st = winvm.run_ps(f"'bad=' + (Test-Path '{EXE}.bad'); 'pending=' + (Test-Path 'C:\\ProgramData\\WdgaEAM\\update.pending'); & '{EXE}' version")
+        st = winvm.run_ps(f"'bad=' + (Test-Path '{EXE}.bad'); 'pending=' + (Test-Path 'C:\\ProgramData\\EAM\\update.pending'); & '{EXE}' version")
         check("broken binary set aside, old one running", "bad=True" in st and "pending=False" in st and V1 in st, " ".join(st.split()))
         shot("D-after-rollback")
 
@@ -234,8 +234,8 @@ def run_test4(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
         wait("agent runs the new version", lambda: device().agent_version == V2 and device().last_hello_ts > hello, timeout=300, every=3)
         wait("agent.updated event", lambda: "agent.agent.updated" in events(), timeout=120, every=3)
         time.sleep(15)
-        st = winvm.run_ps(rf"""$a = (Get-FileHash '{EXE}').Hash; $g = (Get-FileHash 'C:\Program Files\WdgaEAM\eam-guard.exe').Hash
-'same=' + ($a -eq $g); 'old=' + (Test-Path '{EXE}.old'); 'guard=' + (Get-Service WdgaEAMGuard).Status""")
+        st = winvm.run_ps(rf"""$a = (Get-FileHash '{EXE}').Hash; $g = (Get-FileHash 'C:\Program Files\EAM\eam-guard.exe').Hash
+'same=' + ($a -eq $g); 'old=' + (Test-Path '{EXE}.old'); 'guard=' + (Get-Service EAMGuard).Status""")
         check("guard binary = new agent binary, old file removed", "same=True" in st and "old=False" in st and "guard=Running" in st,
               " ".join(st.split()))
 
@@ -246,10 +246,10 @@ def run_test4(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
         wait("wrong code reported", lambda: "agent.tamper.uninstall_rejected" in events(), timeout=180, every=5)
         code = svc.uninstall_code(keys.kek, dev_id)
         st = winvm.run_ps(rf"""& '{EXE}' uninstall --code {code.lower()} 2>&1 | Out-String; 'exit=' + $LASTEXITCODE
-'agent=' + [string](Get-Service WdgaEAM -ErrorAction SilentlyContinue).Status
-'guard=' + [string](Get-Service WdgaEAMGuard -ErrorAction SilentlyContinue).Status
+'agent=' + [string](Get-Service EAM -ErrorAction SilentlyContinue).Status
+'guard=' + [string](Get-Service EAMGuard -ErrorAction SilentlyContinue).Status
 Start-Sleep 3
-try {{ Remove-Item 'C:\Program Files\WdgaEAM' -Recurse -Force -ErrorAction Stop; 'files=removed' }} catch {{ 'files=' + $_.Exception.Message }}""", timeout=240)
+try {{ Remove-Item 'C:\Program Files\EAM' -Recurse -Force -ErrorAction Stop; 'files=removed' }} catch {{ 'files=' + $_.Exception.Message }}""", timeout=240)
         gone = re.search(r"^agent=\s*$", st, re.M) and re.search(r"^guard=\s*$", st, re.M)
         check("uninstalled with the code: both services gone", "exit=0" in st and gone, " ".join(st.split())[-160:])
         check("administrators can delete the files again", "files=removed" in st, None)

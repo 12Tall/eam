@@ -1,7 +1,9 @@
 """Phase 4: uninstall codes, tamper alerts, silent devices."""
 
+import json
 import re
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
@@ -13,11 +15,12 @@ from eam_server.web import create_app
 from .test_phase3 import active_device, send
 from .test_web import csrf_of, login
 
-GO_VECTOR = "7947156269acadf9d835019610bef11ed70d11eabeb245b62556708a16fd9e79"  # agent/internal/agent/tamper_test.go
+IDENTITY_VECTORS = json.loads((Path(__file__).resolve().parents[2] / "testdata/vectors/identity_vectors.json").read_text())
 
 
 def test_uninstall_hash_matches_go():
-    assert svc.uninstall_hash("abcdefghijklmnopqrstuvwx", "abcd-efgh ijkl-mnop") == GO_VECTOR
+    vector = IDENTITY_VECTORS["uninstall"]
+    assert svc.uninstall_hash(vector["device_id"], vector["code"]) == vector["hash"]
 
 
 def test_uninstall_code_delivered_as_hash_and_revealed_with_audit(env, admin):
@@ -116,7 +119,7 @@ def test_private_broker_hooks(env, admin, monkeypatch):
     assert auth(tag, pw, "other-client")["result"] == "deny"
     stranger = "a" * 24
     assert auth(stranger, "", "eam-" + stranger)["result"] == "allow"  # enrolling device
-    pre = f"wdga-eam/{keys.tenant}"
+    pre = f"eam/{keys.tenant}"
     assert acl(tag, f"{pre}/t/{tag}/down", "subscribe") == "allow"
     assert acl(tag, f"{pre}/t/{tag}/up", "publish") == "allow"
     assert acl(tag, f"{pre}/t/{tag}/down", "publish") == "deny"
@@ -126,10 +129,11 @@ def test_private_broker_hooks(env, admin, monkeypatch):
     assert acl(stranger, f"{pre}/t/{tag}/up", "publish") == "deny"
     assert acl(stranger, f"{pre}/enroll", "publish") == "allow"
     assert acl(stranger, "#", "subscribe") == "deny"
-    assert acl(stranger, f"wdga-eam/{'0' * 32}/enroll", "publish") == "deny"  # other tenant
+    assert acl(stranger, f"eam/{'0' * 32}/enroll", "publish") == "deny"  # other tenant
 
 
 def test_mqtt_password_matches_go():
     from eam_server import protocol as p
     # agent/internal/protocol/envelope_test.go: TestMQTTPasswordVector
-    assert p.mqtt_password(bytes(range(32)), "abcdefghijklmnopqrstuvwx") == "NBRKaVzwXfDYkfyfn1XNNjl03pnf09RU"
+    vector = IDENTITY_VECTORS["mqtt"]
+    assert p.mqtt_password(bytes.fromhex(vector["link_hex"]), vector["tag"]) == vector["password"]

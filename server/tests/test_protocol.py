@@ -7,13 +7,14 @@ import pathlib
 
 import pytest
 
+from eam_server import identity
 from eam_server import protocol as p
 
 VEC_DIR = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "vectors"
 
 
 def det(label: str) -> bytes:
-    return hashlib.sha256(f"wdga-eam test {label}".encode()).digest()
+    return hashlib.sha256((identity.TEST_SEED_CONTEXT + label).encode()).digest()
 
 
 def det_identity(who: str) -> p.Identity:

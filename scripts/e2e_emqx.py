@@ -157,7 +157,7 @@ def main() -> int:
         with Session(make_engine(Settings().db_path, keys.db_key)) as s:
             dev = s.get(Device, dev_id)
         victim = p.tag(p.link_key(keys.identity, p.b64d(dev.box_pub)), p.epoch())
-        prefix = f"wdga-eam/{keys.tenant}"
+        prefix = p.Topics(keys.tenant).prefix
         stranger = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz234567") for _ in range(24))
 
         rc, _ = mqtt_try(tls, None, None, "eam-" + stranger)

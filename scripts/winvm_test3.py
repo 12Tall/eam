@@ -341,8 +341,8 @@ def run_test3(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
             with Session(engine) as s:
                 return s.exec(select(DeviceEvent).where(DeviceEvent.device_id == dev_id, DeviceEvent.kind == "agent.agent.updated")).first()
         wait("agent.updated event", updated_event, timeout=60)
-        st = winvm.run_ps(r"""$e='C:\Program Files\WdgaEAM\eam-agent.exe'
-"old=" + (Test-Path "$e.old"); "new=" + (Test-Path "$e.new"); "svc=" + (Get-Service WdgaEAM).Status; & $e version""")
+        st = winvm.run_ps(r"""$e='C:\Program Files\EAM\eam-agent.exe'
+"old=" + (Test-Path "$e.old"); "new=" + (Test-Path "$e.new"); "svc=" + (Get-Service EAM).Status; & $e version""")
         check("old executable removed, service running the new file", "old=False" in st and "new=False" in st and "svc=Running" in st
               and NEW_VERSION in st, st.strip().replace("\n", " | "))
 

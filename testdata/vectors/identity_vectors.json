@@ -1,0 +1,12 @@
+{
+  "mqtt": {
+    "link_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "tag": "abcdefghijklmnopqrstuvwx",
+    "password": "_8-5mtr239Xh4YILSSYfyGj5HUFY_zAJ"
+  },
+  "uninstall": {
+    "device_id": "abcdefghijklmnopqrstuvwx",
+    "code": "abcd-efgh ijkl-mnop",
+    "hash": "a99f93c7a71f5e0df43d5b0b6c45ef66aada86367e4988aa951cb5a60c66236b"
+  }
+}

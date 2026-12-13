@@ -9,9 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"wdga-eam/agent/internal/platform"
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/platform"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 const (
@@ -210,7 +211,7 @@ func (a *Agent) actLockRecovery(ctx context.Context, mount, notice string, reboo
 	}
 	a.log.Warn("BitLocker recovery lock applied", "mount", mount, "escrowed_protector", rp, "reboot", reboot)
 	if reboot {
-		if err := a.plat.Power(ctx, true, powerDelay, "WDGA EAM: device locked"); err != nil {
+		if err := a.plat.Power(ctx, true, powerDelay, identity.ProductName+": device locked"); err != nil {
 			warn = strings.TrimPrefix(warn+"; reboot: "+err.Error(), "; ")
 		}
 	}
@@ -291,7 +292,7 @@ func (a *Agent) actPower(ctx context.Context, reboot, dry bool) protocol.CmdResu
 	if dry {
 		return planned([]string{fmt.Sprintf("%s in %s (forced)", what, powerDelay)}, nil)
 	}
-	if err := a.plat.Power(ctx, reboot, powerDelay, "WDGA EAM: requested by IT"); err != nil {
+	if err := a.plat.Power(ctx, reboot, powerDelay, identity.ProductName+": requested by IT"); err != nil {
 		return failed("%s: %v", what, err)
 	}
 	return protocol.CmdResult{OK: true, Output: what + " scheduled in " + powerDelay.String()}

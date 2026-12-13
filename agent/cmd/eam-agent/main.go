@@ -1,4 +1,4 @@
-// Command eam-agent is the WDGA EAM endpoint agent.
+// Command eam-agent is the EAM endpoint agent.
 //
 //	eam-agent install --config eam-agent.json   install + start the Windows service (admin)
 //	eam-agent uninstall [--code XXXX-XXXX-…]    remove the service (keeps identity); a tamper-protected
@@ -21,11 +21,12 @@ import (
 	"syscall"
 	"time"
 
-	"wdga-eam/agent/internal/agent"
-	"wdga-eam/agent/internal/config"
-	"wdga-eam/agent/internal/logx"
-	"wdga-eam/agent/internal/service"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/agent"
+	"eam/agent/internal/config"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/logx"
+	"eam/agent/internal/service"
+	"eam/agent/internal/state"
 )
 
 // Version is set at build time: -ldflags "-X main.Version=0.1.0"
@@ -96,7 +97,7 @@ func main() {
 			break
 		}
 		if err = service.Install(*cfgPath, cfg.Protected()); err == nil {
-			fmt.Println("installed and started service WdgaEAM", map[bool]string{true: "(tamper-protected, guard service WdgaEAMGuard)", false: ""}[cfg.Protected()])
+			fmt.Println("installed and started service", identity.WindowsServiceName, map[bool]string{true: "(tamper-protected, guard service " + identity.WindowsGuardName + ")", false: ""}[cfg.Protected()])
 		}
 	case "uninstall":
 		if service.IsSupported() {

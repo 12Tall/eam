@@ -21,11 +21,12 @@ import (
 	"strings"
 	"time"
 
-	"wdga-eam/agent/internal/platform"
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/rescue"
-	"wdga-eam/agent/internal/state"
-	"wdga-eam/agent/internal/transfer"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/platform"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/rescue"
+	"eam/agent/internal/state"
+	"eam/agent/internal/transfer"
 )
 
 const (
@@ -580,7 +581,7 @@ func (a *Agent) actWipeCrypto(ctx context.Context, p dataParams, dry bool) proto
 		res.Error = errors.Join(errs...).Error()
 	}
 	if reboot && len(erased) > 0 {
-		if err := a.plat.Power(ctx, true, 10*time.Second, "WDGA EAM: device erased"); err != nil {
+		if err := a.plat.Power(ctx, true, 10*time.Second, identity.ProductName+": device erased"); err != nil {
 			res.Error = strings.TrimPrefix(res.Error+"; reboot: "+err.Error(), "; ")
 		}
 	}

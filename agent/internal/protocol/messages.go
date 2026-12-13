@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"eam/agent/internal/identity"
+
 	"github.com/google/uuid"
 )
 
@@ -48,7 +50,7 @@ func NewMessage(kind string, body any) ([]byte, error) {
 // Topics for a tenant prefix.
 type Topics struct{ Prefix string }
 
-func NewTopics(tenant string) Topics    { return Topics{Prefix: "wdga-eam/" + tenant} }
+func NewTopics(tenant string) Topics    { return Topics{Prefix: identity.TopicPrefix + tenant} }
 func (t Topics) Enroll() string         { return t.Prefix + "/enroll" }
 func (t Topics) Up(tag string) string   { return t.Prefix + "/t/" + tag + "/up" }
 func (t Topics) Down(tag string) string { return t.Prefix + "/t/" + tag + "/down" }
@@ -103,7 +105,7 @@ type Policy struct {
 	LocationWindows bool `json:"location_windows"`
 	// OfflineLockMinutes overrides OfflineLockDays when > 0 (testing only; not in the UI).
 	OfflineLockMinutes int `json:"offline_lock_minutes,omitempty"`
-	// UninstallHash = hex SHA-256("wdga-eam/uninstall/v1|" + device_id + "|" + code), per device.
+	// UninstallHash = hex SHA-256("eam/uninstall/v1|" + device_id + "|" + code), per device.
 	UninstallHash string `json:"uninstall_hash,omitempty"`
 }
 

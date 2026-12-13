@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 // Read-only actions (and cancel) run at once, beside the sequential queue, so a long rescue upload

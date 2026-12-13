@@ -1,4 +1,4 @@
-# WDGA EAM — Windows endpoint management over MQTT
+# EAM — Windows endpoint management over MQTT
 
 A background agent for Windows PCs (Go) and a management server with a web console (Python). They
 talk over MQTT, so the server can sit **behind NAT** and use a **public broker**. Every message is
@@ -14,6 +14,12 @@ signed and end-to-end encrypted on top of TLS, devices are addressed by rotating
 | **Plan** | phases and status — `docs/ROADMAP.md` |
 | **CI** | GitHub Actions checks and validation boundaries — `docs/CI.md` |
 | **Runbook** | lost-device helpdesk steps + deploy checklist (EN/中文) — `docs/RUNBOOK.md` |
+
+> **Pre-deployment identity reset:** the current code uses EAM product, service and protocol
+> names. Shared names are maintained in `shared/identity.json` (`make identity`);
+> regenerate protocol fixtures with `make vectors`. This is not an upgrade path for
+> older clients or encrypted data. The historical Windows VM results below predate
+> this rename; the renamed service and MSI still require fresh Windows acceptance.
 
 **Status: Phase 4 (v0.4)** — enrollment with admin approval, full inventory, BitLocker
 recovery-key escrow, roles, EN/中文 UI; **lock / unlock / BitLocker management** (enable with escrow
@@ -87,7 +93,7 @@ mkdir -p data && docker compose up -d --build
 The agent runs silently as a SYSTEM service (session 0: no window, tray icon or console; all child
 processes are spawned with no window), so the logged-in user does not see it — but it is Authenticode-
 signed and keeps its real service name, not hidden from administrators or anti-virus.
-`eam-agent.exe status` shows device id and enrollment state; logs are in `C:\ProgramData\WdgaEAM\agent.log`.
+`eam-agent.exe status` shows device id and enrollment state; logs are in `C:\ProgramData\EAM\agent.log`.
 Removal needs the device's **uninstall code** (device page → Overview → Uninstall code, audited):
 `eam-agent.exe uninstall --code XXXX-XXXX-XXXX-XXXX` or `msiexec /x eam-agent-0.4.0.msi UNINSTALLCODE=XXXX-…`.
 Agent updates: Settings → Agent builds → upload → *Deploy to all* (a signed agent only accepts builds signed
@@ -140,7 +146,7 @@ docs/         DESIGN, PROTOCOL, ROADMAP
 
 ## License
 
-WDGA EAM is licensed under the [MIT License](LICENSE). Third-party components
+EAM is licensed under the [MIT License](LICENSE). Third-party components
 retain their own licenses; see [Third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Security notes (prototype)

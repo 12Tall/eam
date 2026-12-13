@@ -1,4 +1,10 @@
-# WDGA EAM — Wire Protocol v2
+# EAM — Wire Protocol v2
+
+Product and shared protocol identity strings are maintained in `shared/identity.json`;
+`make identity` generates the Go and Python constants. `make vectors` regenerates
+the cross-language fixtures after an identity change. This pre-deployment rename
+changes cryptographic contexts and topics: older identities, encrypted data and
+clients are not compatible. It is not a migration procedure for an existing fleet.
 
 Normative spec shared by `agent/internal/protocol` (Go) and `server/eam_server/protocol.py`
 (Python). Cross-language test vectors: `testdata/vectors/` (byte-identical for uncompressed
@@ -19,14 +25,14 @@ ciphertext is padded to fixed buckets.
 ### 1.1 Private broker sign-in (optional)
 
 With `"broker_auth": "eam-hmac"` in the agent config the CONNECT carries username = the current tag and
-password = base64url(HMAC-SHA256(link key, `"wdga-eam/mqtt/v1|" + tag`)[:24]) (unpadded). The broker
+password = base64url(HMAC-SHA256(link key, `"eam/mqtt/v1|" + tag`)[:24]) (unpadded). The broker
 (EMQX) asks the server (`POST /mqtt/auth {username, password, clientid}` → `{result, is_superuser}`,
 `POST /mqtt/acl {username, topic, action}` → `{result}`, header `x-eam-broker-secret`). Payloads are
 unchanged.
 
 ## 2. Topics
 
-`<p>` = `wdga-eam/<tenant>`, `tenant` = 32 random hex chars from `eam-server init`.
+`<p>` = `eam/<tenant>`, `tenant` = 32 random hex chars from `eam-server init`.
 
 | Topic | Publisher | Purpose |
 |-------|-----------|---------|
@@ -43,7 +49,7 @@ for the tags of epochs `e-1, e, e+1` (clock-skew tolerance).
 - Each party has an **Ed25519** signing key pair and an **X25519** box key pair.
 - `device_id = lower(base32_nopad(sha256(device_sign_pub)[0:15]))` — 24 chars. Used only inside
   ciphertexts and in the server database; it never appears on the wire.
-- `link = HMAC-SHA256(key = crypto_box_beforenm(peer_box_pub, own_box_priv), msg = "wdga-eam/link/v2")`
+- `link = HMAC-SHA256(key = crypto_box_beforenm(peer_box_pub, own_box_priv), msg = "eam/link/v2")`
   — identical on device and server, unknown to anyone else.
 - `epoch = floor(unix_time / 86400)` (UTC days; agents use server-corrected time).
 - `tag(e) = lower(base32_nopad(HMAC-SHA256(link, "topic|" + decimal(e))[0:15]))` — 24 chars.
@@ -90,7 +96,7 @@ wipe command by size or flags. Ciphertext length = `len(frame) + 16`.
 The following strings joined with `\n` (0x0A), no trailing newline:
 
 ```
-wdga-eam/v2
+eam/v2
 <t>
 <src>
 <dst>
@@ -158,7 +164,7 @@ shutdown, so the server marks them offline immediately; tag rotation uses a norm
 | kind | body |
 |------|------|
 | `enroll.status` | `{status: "pending" \| "approved" \| "rejected", message}` |
-| `policy` | `{heartbeat_s, inventory_s, offline_lock_days, location_windows, offline_lock_minutes?, silent_days, uninstall_hash?}` — `uninstall_hash` = hex SHA-256(`"wdga-eam/uninstall/v1|" + device_id + "|" + CODE`), per device, kept by the agent when a later policy omits it |
+| `policy` | `{heartbeat_s, inventory_s, offline_lock_days, location_windows, offline_lock_minutes?, silent_days, uninstall_hash?}` — `uninstall_hash` = hex SHA-256(`"eam/uninstall/v1|" + device_id + "|" + CODE`), per device, kept by the agent when a later policy omits it |
 | `server.heartbeat` | `{server_time, endpoint: {url, cert_sha256} \| null}` |
 | `server.rotate` | `{gen, sign_pub, box_pub}` — new server key generation, sealed/signed with the one the device trusts; the agent switches link key + tags and rejects the old key afterwards |
 | `escrow.ack` | `{protector_ids: [...]}` |

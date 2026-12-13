@@ -1,10 +1,10 @@
-# Dedicated Windows test VM for WDGA EAM (dockur/windows = Windows in QEMU/KVM inside Docker).
+# Dedicated Windows test VM for EAM (dockur/windows = Windows in QEMU/KVM inside Docker).
 # Owned by this repo only. Managed by scripts/winvm.py; data lives in ../../.vm (git-ignored).
-name: wdga-eam-winvm
+name: ${EAM_VM_NAME:?run scripts/winvm.py}
 services:
   windows:
     image: ghcr.io/dockur/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
-    container_name: wdga-eam-winvm
+    container_name: ${EAM_VM_NAME:?run scripts/winvm.py}
     environment:
       VERSION: "11l"          # Windows 11 Enterprise LTSC (evaluation)
       RAM_SIZE: "4G"
@@ -33,7 +33,7 @@ services:
 
   broker:
     image: eclipse-mosquitto:2
-    container_name: wdga-eam-winvm-broker
+    container_name: ${EAM_VM_BROKER_NAME:?run scripts/winvm.py}
     volumes:
       - "./mosquitto-tls.conf:/mosquitto/config/mosquitto.conf:ro"
       - "${EAM_VM_ROOT:?}/tls:/tls:ro"

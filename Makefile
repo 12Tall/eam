@@ -1,7 +1,8 @@
 VERSION ?= 0.4.0
 LDFLAGS := -s -w -X main.Version=$(VERSION)
+IDENTITY_GENERATOR := scripts/generate_identity.py
 
-.PHONY: agent agent-windows agent-linux test test-agent test-server vectors e2e e2e-emqx server-dev dev-certs docker clean winvm-up winvm-test winvm-test2 winvm-down
+.PHONY: agent agent-windows agent-linux identity test test-identity test-agent test-server vectors e2e e2e-emqx server-dev dev-certs docker clean winvm-up winvm-test winvm-test2 winvm-down
 
 agent: agent-windows agent-linux
 
@@ -11,7 +12,13 @@ agent-windows:            ## Windows agent (amd64)
 agent-linux:              ## simulated agent for local testing
 	cd agent && go build -trimpath -ldflags "$(LDFLAGS)" -o ../dist/eam-agent-linux ./cmd/eam-agent
 
-test: test-agent test-server
+identity:                ## regenerate shared Go/Python identity constants
+	python3 $(IDENTITY_GENERATOR)
+
+test: test-identity test-agent test-server
+
+test-identity:
+	python3 $(IDENTITY_GENERATOR) --check
 
 test-agent:
 	cd agent && go vet ./... && GOOS=windows go vet ./... && go test ./...
@@ -19,10 +26,11 @@ test-agent:
 test-server:
 	cd server && uv run pytest -q
 
-vectors:                  ## regenerate cross-language crypto test vectors
-	cd agent && UPDATE_VECTORS=1 go test ./internal/protocol/
-	cd server && UPDATE_VECTORS=1 uv run pytest -q tests/test_protocol.py
-	cd agent && go test ./internal/protocol/
+vectors: identity         ## regenerate both producers before verifying either fixture set
+	cd agent && UPDATE_VECTORS=1 go test ./internal/protocol/ -run '^TestWriteGoVectors$$' -count=1
+	cd server && UPDATE_VECTORS=1 uv run pytest -q tests/test_protocol.py -k test_write_py_vectors
+	cd agent && go test ./internal/protocol/ -count=1
+	cd server && uv run pytest -q tests/test_protocol.py
 
 e2e:                      ## real server + agent + local mosquitto (needs docker)
 	uv run --project server python scripts/e2e.py

@@ -1,7 +1,7 @@
 [project]
 name = "eam-server"
 version = "0.4.0"
-description = "WDGA EAM server: device registry, command queue, recovery-key escrow and admin web UI"
+description = "EAM server: device registry, command queue, recovery-key escrow and admin web UI"
 requires-python = ">=3.13"
 dependencies = [
     "aiomqtt>=2.5.1",

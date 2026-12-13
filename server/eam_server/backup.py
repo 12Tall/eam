@@ -29,6 +29,7 @@ from pathlib import Path
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import identity
 from .config import Settings
 
 MAGIC = b"EAMBAK1\x00"
@@ -195,7 +196,7 @@ def _records(path: Path, passphrase: str) -> Iterator[bytes]:
     with open(path, "rb") as f:
         head = f.read(len(MAGIC) + 16 + 12 + 8)
         if head[: len(MAGIC)] != MAGIC:
-            raise BackupError("not a WDGA EAM backup")
+            raise BackupError(f"not an {identity.PRODUCT_NAME} backup")
         salt = head[8:24]
         t, m, p = struct.unpack(">III", head[24:36])
         prefix = head[36:44]

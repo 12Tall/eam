@@ -37,6 +37,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from . import blobstore
+from . import identity
 from . import protocol as p
 from .config import ServerKeys, Settings
 from .models import Blob, Device, Rescue, Setting, Transfer, utcnow
@@ -56,7 +57,7 @@ def ensure_cert(settings: Settings) -> str:
     crt, key = settings.endpoint_cert_path, settings.endpoint_key_path
     if not crt.exists() or not key.exists():
         priv = ec.generate_private_key(ec.SECP256R1())
-        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wdga-eam endpoint")])
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "eam endpoint")])
         now = dt.datetime.now(dt.UTC)
         cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(priv.public_key())
                 .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=1))
@@ -81,7 +82,7 @@ def cert_sha256(path: Path) -> str:
 # ---------------------------------------------------------------- tokens
 
 def transfer_token(kek: bytes, transfer_id: str) -> str:
-    mac = hmac.new(kek, b"wdga-eam/transfer/v1|" + transfer_id.encode(), hashlib.sha256).digest()
+    mac = hmac.new(kek, b"eam/transfer/v1|" + transfer_id.encode(), hashlib.sha256).digest()
     return p.b64e(mac).rstrip("=").replace("+", "-").replace("/", "_")
 
 
@@ -99,7 +100,7 @@ def detect_public_ip(timeout: float = 5.0) -> tuple[str | None, str]:
     errors = []
     for url in IP_SERVICES:
         try:
-            r = httpx.get(url, timeout=timeout, headers={"User-Agent": "wdga-eam"})
+            r = httpx.get(url, timeout=timeout, headers={"User-Agent": identity.HTTP_USER_AGENT})
             ip = _valid_ip(r.text) if r.status_code == 200 else None
             if ip:
                 return ip, urlparse(url).hostname or url

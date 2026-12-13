@@ -25,6 +25,7 @@ from . import backup
 from . import blobstore
 from . import endpoint as ep
 from . import housekeep
+from . import identity
 from . import notify
 from . import services as svc
 from .auth import LoginRequired, authenticate, check_csrf, csrf_token, current_user, hash_password, require
@@ -144,7 +145,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="WDGA EAM", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title=identity.PRODUCT_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine, app.state.worker, app.state.settings, app.state.keys = engine, worker, settings, keys
     app.state.endpoint = ep_mgr
     notify.configure(settings)  # high-signal event alerts (data/notify.json; off by default)
@@ -158,7 +159,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     def render(request: Request, name: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
         lang = pick_lang(request)
         user = getattr(request.state, "user", None)
-        ctx.update(request=request, user=user, lang=lang, csrf=csrf_token(request),
+        ctx.update(request=request, user=user, lang=lang, brand=identity.PRODUCT_NAME, csrf=csrf_token(request),
                    t=lambda key, **kw: translate(lang, key, **kw), ago=lambda d: ago(d, lang),
                    mqtt_ok=worker.connected or not settings.mqtt_enabled)
         if user is not None:

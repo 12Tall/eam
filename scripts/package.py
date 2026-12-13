@@ -4,7 +4,7 @@
     make package VERSION=0.4.0 [SIGN_PFX=... SIGN_PASS_FILE=...]
 
 Outputs <out>/eam-agent.exe and <out>/eam-agent-<version>.msi (both signed when a PFX is given).
-Tools run in the wdga-eam-build-tools image (deploy/build/Dockerfile: wixl, msitools, osslsigncode)."""
+Tools run in the eam-build-tools image (deploy/build/Dockerfile: wixl, msitools, osslsigncode)."""
 
 from __future__ import annotations
 
@@ -16,8 +16,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from eam_server import identity
+
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "wdga-eam-build-tools:1"
+IMAGE = "eam-build-tools:1"
 
 
 def _user() -> str:
@@ -65,10 +67,14 @@ def build(version: str, out: Path, pfx: Path | None, pass_file: Path | None, tim
             for f in ("sign.pfx", "sign.pass"):
                 (work / f).unlink()
 
-        sign("eam-agent.exe", "WDGA EAM Agent")
+        sign("eam-agent.exe", f"{identity.PRODUCT_NAME} Agent")
         msi = f"eam-agent-{version}.msi"
-        docker("wixl", "-a", "x64", "-D", f"Version={msi_version(version)}", "-o", msi, "eam-agent.wxs", work=work)
-        sign(msi, "WDGA EAM Agent installer")
+        docker("wixl", "-a", "x64", "-D", f"Version={msi_version(version)}",
+               "-D", f"ProductName={identity.PRODUCT_NAME}",
+               "-D", f"ServiceName={identity.WINDOWS_SERVICE_NAME}",
+               "-D", f"DirectoryName={identity.WINDOWS_DIRECTORY_NAME}",
+               "-o", msi, "eam-agent.wxs", work=work)
+        sign(msi, f"{identity.PRODUCT_NAME} Agent installer")
         exe_out, msi_out = out / "eam-agent.exe", out / msi
         shutil.move(work / "eam-agent.exe", exe_out)
         shutil.move(work / msi, msi_out)

@@ -21,10 +21,10 @@ import (
 	"github.com/eclipse/paho.golang/autopaho"
 	"github.com/eclipse/paho.golang/paho"
 
-	"wdga-eam/agent/internal/config"
-	"wdga-eam/agent/internal/platform"
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/config"
+	"eam/agent/internal/platform"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 const (

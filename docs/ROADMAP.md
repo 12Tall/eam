@@ -1,6 +1,11 @@
-# WDGA EAM — Roadmap
+# EAM — Roadmap
 
-Each phase ends with something that works end to end. Status as of 2026-11-20 (v0.4).
+Each phase ends with something that works end to end. Historical status as of 2026-11-20 (v0.4).
+
+The pre-deployment rename to EAM changes service, installer, topic and cryptographic
+identifiers. Historical VM results below are retained as evidence for the earlier
+build, not acceptance of the renamed Windows artifacts. Fresh isolated Windows
+acceptance is still required; no migration of existing data or devices is provided.
 
 ## Phase 0 — Design ✅
 - [x] Requirements Q&A, architecture, threat model (`DESIGN.md`)
@@ -96,7 +101,7 @@ Tamper resistance (`make winvm-test4`, 21/21)
 - [x] Service DACL: administrators may only query the agent and guard services (no stop / config / delete /
       permission change); service registry keys and the program folder read-only for them; data folder
       readable, only `inbox\` writable; everything owned by SYSTEM
-- [x] Guard service (`WdgaEAMGuard`, own copy of the binary): restarts a stopped agent, resets a changed start
+- [x] Guard service (`EAMGuard`, own copy of the binary): restarts a stopped agent, resets a changed start
       type, re-creates a deleted service; the agent re-creates/starts the guard every minute
 - [x] Update rollback: the guard restores `eam-agent.exe.old` when an updated agent does not stay running
       (VM: a build that crashes at start was rolled back in < 2 min, console told)

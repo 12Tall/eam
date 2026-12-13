@@ -1,4 +1,4 @@
-# WDGA EAM — System Design
+# EAM — System Design
 
 Status: v0.4 (2026-11-20) · Scope: Windows 10/11 endpoints, < 500 devices
 
@@ -92,15 +92,15 @@ need the port-forwarded HTTPS endpoint, because file.kiwi rejects executable fil
 | Server Ed25519 signing key | `data/keys.json` (0600) | signs everything sent to agents |
 | Server X25519 box key | `data/keys.json` | agents encrypt to it |
 | KEK (32 bytes) | `data/kek.key` or env `EAM_KEK` | encrypts recovery keys; derives the database key |
-| Database key | HMAC(KEK, "wdga-eam/db/v1"), never stored | SQLCipher key for `eam.db` |
+| Database key | HMAC(KEK, "eam/db/v1"), never stored | SQLCipher key for `eam.db` |
 | Link keys | derived per device (box shared key), never stored on the wire | rotating topic tags |
 | Test broker CA | `deploy/tls/`, `.vm/tls/` (CA private key discarded after signing) | TLS for dev/test brokers |
 | Session secret | `data/keys.json` | signs admin web session cookies |
-| Device Ed25519 + X25519 keys | `C:\ProgramData\WdgaEAM\state.bin`, DPAPI machine-scope + SYSTEM-only ACL | identify + decrypt on the device. (TPM-backed keys: later; TPMs don't do Ed25519.) |
+| Device Ed25519 + X25519 keys | `C:\ProgramData\EAM\state.bin`, DPAPI machine-scope + SYSTEM-only ACL | identify + decrypt on the device. (TPM-backed keys: later; TPMs don't do Ed25519.) |
 | Enrollment token | agent config file; server stores SHA-256 only | gate enrollment |
 | Endpoint TLS cert | `data/endpoint.crt/key` | self-signed P-256, fingerprint delivered via signed MQTT → agents pin it |
-| Blob keys | HMAC(KEK, "wdga-eam/blob/v1\|" + id), never stored | files at rest in `data/blobs/` |
-| Transfer tokens | HMAC(KEK, "wdga-eam/transfer/v1\|" + id), never stored | bearer token of one download/upload, sealed inside the command |
+| Blob keys | HMAC(KEK, "eam/blob/v1\|" + id), never stored | files at rest in `data/blobs/` |
+| Transfer tokens | HMAC(KEK, "eam/transfer/v1\|" + id), never stored | bearer token of one download/upload, sealed inside the command |
 | Rescue ZIP password | generated on the device, returned inside the E2E channel, stored sealed (AES-GCM, KEK) | reveal is admin-only and audited |
 | file.kiwi key | generated on the device per upload, only in the link fragment | E2E encryption on file.kiwi |
 
@@ -108,11 +108,11 @@ need the port-forwarded HTTPS endpoint, because file.kiwi rejects executable fil
 
 | Measure | Detail |
 |---------|--------|
-| Service DACL | `WdgaEAM` and `WdgaEAMGuard`: SYSTEM full control; Administrators, interactive and service users only query (`sc stop/config/delete` → access denied) |
-| Registry | `HKLM\SYSTEM\CurrentControlSet\Services\WdgaEAM*`: SYSTEM full, Administrators/Users read (cannot set `Start=4`) |
-| Files | `Program Files\WdgaEAM` SYSTEM full, Admins/Users read+execute; `ProgramData\WdgaEAM` SYSTEM full, Admins read; `inbox\` writable (uninstall requests); owner SYSTEM |
-| Guard | `WdgaEAMGuard` runs its own copy (`eam-guard.exe`) every 15 s: restarts a stopped agent, resets the start type, re-creates a deleted service, rolls back an update whose binary does not stay running (`update.pending` + 3 failed checks → `eam-agent.exe.old` back). The agent re-creates/starts the guard every minute and refreshes its binary after a successful update |
-| Uninstall code | `XXXX-XXXX-XXXX-XXXX` = base32(HMAC(KEK, "wdga-eam/uninstall-code/v1\|" + device id)); the agent only stores SHA-256 of it (`policy.uninstall_hash`). `eam-agent uninstall --code` (or `msiexec /x … UNINSTALLCODE=`) hands it to the running agent, which removes the guard, restores the default permissions and deletes its service. 5 wrong codes per hour; every wrong code is an alert |
+| Service DACL | `EAM` and `EAMGuard`: SYSTEM full control; Administrators, interactive and service users only query (`sc stop/config/delete` → access denied) |
+| Registry | `HKLM\SYSTEM\CurrentControlSet\Services\EAM*`: SYSTEM full, Administrators/Users read (cannot set `Start=4`) |
+| Files | `Program Files\EAM` SYSTEM full, Admins/Users read+execute; `ProgramData\EAM` SYSTEM full, Admins read; `inbox\` writable (uninstall requests); owner SYSTEM |
+| Guard | `EAMGuard` runs its own copy (`eam-guard.exe`) every 15 s: restarts a stopped agent, resets the start type, re-creates a deleted service, rolls back an update whose binary does not stay running (`update.pending` + 3 failed checks → `eam-agent.exe.old` back). The agent re-creates/starts the guard every minute and refreshes its binary after a successful update |
+| Uninstall code | `XXXX-XXXX-XXXX-XXXX` = base32(HMAC(KEK, "eam/uninstall-code/v1\|" + device id)); the agent only stores SHA-256 of it (`policy.uninstall_hash`). `eam-agent uninstall --code` (or `msiexec /x … UNINSTALLCODE=`) hands it to the running agent, which removes the guard, restores the default permissions and deletes its service. 5 wrong codes per hour; every wrong code is an alert |
 | Alerts | `tamper.service_stopped` (agent, on a non-shutdown stop), `tamper.restarted` / `tamper.start_type` / `tamper.service_deleted` / `update.rollback` (guard, via `guard-events.jsonl`), `tamper.uninstall_rejected`; shown on the device, in the list and the "Alerts" filter. Devices not seen for `silent_days` are flagged "silent" |
 | Publisher pinning | A validly Authenticode-signed agent accepts an `agent.update` only if the new binary is validly signed by the same subject |
 
@@ -138,7 +138,7 @@ accepts any generation. Old generations can be dropped from `keys.json` once no 
 authentication/authorization against the EAM server (`/mqtt/auth`, `/mqtt/acl`, shared secret
 `EAM_BROKER_HOOK_SECRET`). The server signs in with `EAM_BROKER_USERNAME/PASSWORD` (superuser). Agents
 with `"broker_auth": "eam-hmac"` sign in with username = their current topic tag (= client id without
-`eam-`) and password = base64url(HMAC-SHA256(link key, "wdga-eam/mqtt/v1|" + tag)[:24]) — derived from
+`eam-`) and password = base64url(HMAC-SHA256(link key, "eam/mqtt/v1|" + tag)[:24]) — derived from
 keys both sides already have, so nothing is issued or stored, and it rotates daily with the tag. ACL:
 an agent may publish `…/t/<tag>/up|lwt` and subscribe `…/t/<tag>/down` for tags of its own device, and
 publish the enroll topic; an unknown (enrolling) client only its own tag + enroll; nobody may
@@ -158,7 +158,7 @@ lifecycle and keeps the broker unable to link a device's days together without t
 
 - **Install**: `msiexec /i eam-agent.msi CONFIG=C:\path\eam-agent.json /qn` (signed MSI, `make package`) or
   `eam-agent.exe install --config eam-agent.json`, which copies itself to
-  `C:\Program Files\WdgaEAM\`, writes config to `C:\ProgramData\WdgaEAM\`, registers the service
+  `C:\Program Files\EAM\`, writes config to `C:\ProgramData\EAM\`, registers the service
   (auto-start, restart-on-failure ×3), starts it. Config is produced by the server's
   *Enrollment tokens* page (broker URL, topic prefix, server public keys, token).
 - **Device id** = `base32(sha256(device_ed25519_pub)[:15])`, 24 chars. Both sides can compute it,
@@ -407,7 +407,7 @@ endpoint status). Language switch EN / 中文 in the header (cookie, per-user de
 | Unit | Linux CI | envelope seal/open, replay rules, policy logic, server services |
 | Cross-language | Linux CI | Go writes vectors → Python verifies, Python writes → Go verifies |
 | End-to-end | Linux + TLS Mosquitto in Docker (`make e2e`) | real server + Linux build of agent (simulated Windows APIs): enroll → approve → inventory → escrow → commands; a broker spy asserts no identity/secret leaks on the wire |
-| Windows VM (dockur) | dedicated `wdga-eam-winvm` (Windows 11 LTSC in QEMU/KVM, `make winvm-test`) | real `eam-agent.exe` as a service over TLS: install, WMI/registry inventory, commands, crash→restart, DPAPI state + ACL, uninstall. TPM/BitLocker availability depends on the VM |
+| Windows VM (dockur) | dedicated `eam-winvm` (Windows 11 LTSC in QEMU/KVM, `make winvm-test`) | real `eam-agent.exe` as a service over TLS: install, WMI/registry inventory, commands, crash→restart, DPAPI state + ACL, uninstall. TPM/BitLocker availability depends on the VM |
 | Windows VM (vTPM) | Hyper-V/VMware + Windows 11 Enterprise eval | **required before any real lock/wipe use**; snapshot before each destructive test |
 
 Every destructive action supports `dry_run: true` (agent reports exactly what it would do and

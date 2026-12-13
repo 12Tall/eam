@@ -14,8 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 // Host is the service environment the agent runs in: the Windows service manager with a guard
@@ -63,7 +64,7 @@ func NormalizeUninstallCode(code string) string {
 
 // UninstallHash is what the server sends instead of the code (PROTOCOL.md §6, policy.uninstall_hash).
 func UninstallHash(deviceID, code string) string {
-	sum := sha256.Sum256([]byte("wdga-eam/uninstall/v1|" + deviceID + "|" + NormalizeUninstallCode(code)))
+	sum := sha256.Sum256([]byte(identity.UninstallHashContext + deviceID + "|" + NormalizeUninstallCode(code)))
 	return hex.EncodeToString(sum[:])
 }
 

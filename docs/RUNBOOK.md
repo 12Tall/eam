@@ -1,4 +1,4 @@
-# WDGA EAM — Runbook / 操作手册
+# EAM — Runbook / 操作手册
 
 Practical procedures for the helpdesk and the admin. English first, 简体中文在后。
 

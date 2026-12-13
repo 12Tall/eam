@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HTTP_PORT, ENDPOINT_PORT = 18095, 18448
 ADMIN_PW = "winvm-test5-admin-pw"
 V1, V_UNSIGNED, V2 = "0.4.1", "0.4.1-unsigned", "0.4.2"
-EXE = r"C:\Program Files\WdgaEAM\eam-agent.exe"
+EXE = r"C:\Program Files\EAM\eam-agent.exe"
 
 
 def msiexec(args: str, log: str) -> str:
@@ -147,7 +147,7 @@ $null = Import-Certificate -FilePath '{local}\test-ca.crt' -CertStoreLocation Ce
 
         print("\n== B. msiexec /i")
         st = winvm.run_ps(msiexec(rf'/i {local}\eam-agent.msi CONFIG={local}\eam-agent.json', rf"{local}\install.log")
-                          + "'svc=' + (Get-Service WdgaEAM).Status; 'guard=' + (Get-Service WdgaEAMGuard).Status\n"
+                          + "'svc=' + (Get-Service EAM).Status; 'guard=' + (Get-Service EAMGuard).Status\n"
                           + f"'exe_sig=' + (Get-AuthenticodeSignature '{EXE}').Status\n", timeout=300)
         print("     ", " ".join(st.split()))
         check("MSI install succeeded, services running", "msi_exit=0" in st and "svc=Running" in st and "guard=Running" in st)
@@ -159,7 +159,7 @@ $null = Import-Certificate -FilePath '{local}\test-ca.crt' -CertStoreLocation Ce
 
         print("\n== C. msiexec /x without the uninstall code")
         st = winvm.run_ps(msiexec(rf'/x {local}\eam-agent.msi', rf"{local}\remove-nocode.log")
-                          + "'svc=' + (Get-Service WdgaEAM -ErrorAction SilentlyContinue).Status\n", timeout=300)
+                          + "'svc=' + (Get-Service EAM -ErrorAction SilentlyContinue).Status\n", timeout=300)
         check("removal without the code fails and rolls back", "msi_exit=1603" in st and "svc=Running" in st, " ".join(st.split()))
 
         print("\n== D. server key rotation")
@@ -181,8 +181,8 @@ $null = Import-Certificate -FilePath '{local}\test-ca.crt' -CertStoreLocation Ce
         print("\n== F. msiexec /x with the uninstall code")
         code = svc.uninstall_code(keys.kek, dev_id)
         st = winvm.run_ps(msiexec(rf'/x {local}\eam-agent.msi UNINSTALLCODE={code}', rf"{local}\remove.log")
-                          + "'svc=' + [string](Get-Service WdgaEAM -ErrorAction SilentlyContinue).Status\n"
-                          + "'guard=' + [string](Get-Service WdgaEAMGuard -ErrorAction SilentlyContinue).Status\n"
+                          + "'svc=' + [string](Get-Service EAM -ErrorAction SilentlyContinue).Status\n"
+                          + "'guard=' + [string](Get-Service EAMGuard -ErrorAction SilentlyContinue).Status\n"
                           + f"'exe=' + (Test-Path '{EXE}')\n", timeout=400)
         print("     ", " ".join(st.split()))
         check("MSI removal with the code: services and binary gone", "msi_exit=0" in st and re.search(r"^svc=\s*$", st, re.M)

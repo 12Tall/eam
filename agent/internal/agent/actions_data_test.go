@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 func TestFSListSortsAndPages(t *testing.T) {

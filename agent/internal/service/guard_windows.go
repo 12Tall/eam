@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/state"
 )
 
 const (

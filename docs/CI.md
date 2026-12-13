@@ -14,13 +14,18 @@ The initial workflow uses one GitHub-hosted Ubuntu job and runs, in order:
 3. Check Go formatting without rewriting files.
 4. Require both committed cross-language protocol fixture files. The Go and
    Python test suites validate these fixtures; CI does not regenerate them.
-5. Run the existing `make test` target: Go static checks for Linux and Windows,
-   Go unit tests, and Python server tests.
+5. Run `make test`: verify generated shared identity constants and identity vectors,
+   run Go static checks for Linux and Windows, Go unit tests, and Python server tests.
 6. Run the existing `make agent-windows` target to cross-compile the Windows agent.
 7. Check that dependency files and protocol fixtures were not changed by tests.
 8. Validate Docker Compose with `.env.example` and all profiles enabled. This only
    resolves and validates configuration; it does not start containers.
 9. Build the server Docker image without running or publishing it.
+
+Shared product, protocol, service, and VM names are defined in `shared/identity.json`.
+`make identity` generates the committed Go/Python constants and shared identity
+vectors. `make test` rejects stale generated files. `make vectors` regenerates
+both language-specific fixture sets before checking either one.
 
 Runtime requirements remain in the project files above instead of being copied
 into the workflow. The test and Windows build commands reuse the Makefile.

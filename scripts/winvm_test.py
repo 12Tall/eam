@@ -48,9 +48,9 @@ $r.version = (& $Exe version 2>&1 | Out-String).Trim()
 Step 'install'
 $r.install_output = (& $Exe install --config "$Work\eam-agent.json" 2>&1 | Out-String).Trim()
 $r.install_exit = $LASTEXITCODE
-$r.sc_qc = (& sc.exe qc WdgaEAM 2>&1 | Out-String)
-$r.sc_qfailure = (& sc.exe qfailure WdgaEAM 2>&1 | Out-String)
-$r.service_after_install = [string](Get-Service WdgaEAM -ErrorAction SilentlyContinue).Status
+$r.sc_qc = (& sc.exe qc EAM 2>&1 | Out-String)
+$r.sc_qfailure = (& sc.exe qfailure EAM 2>&1 | Out-String)
+$r.service_after_install = [string](Get-Service EAM -ErrorAction SilentlyContinue).Status
 
 Step 'waiting for host (approval, commands)'
 $deadline = (Get-Date).AddMinutes(15)
@@ -61,13 +61,13 @@ while (-not (Test-Path "$Src\host-done.flag") -and (Get-Date) -lt $deadline) {
 $r.status_before_crash = (& $Exe status 2>&1 | Out-String).Trim()
 
 Step 'crash test'
-$svc = Get-CimInstance Win32_Service -Filter "Name='WdgaEAM'"
+$svc = Get-CimInstance Win32_Service -Filter "Name='EAM'"
 $r.pid_before = $svc.ProcessId
 Stop-Process -Id $svc.ProcessId -Force -ErrorAction SilentlyContinue
 $restarted = $false
 for ($i = 0; $i -lt 30; $i++) {
   Start-Sleep -Seconds 2
-  $s2 = Get-CimInstance Win32_Service -Filter "Name='WdgaEAM'"
+  $s2 = Get-CimInstance Win32_Service -Filter "Name='EAM'"
   if ($s2.State -eq 'Running' -and $s2.ProcessId -ne $r.pid_before -and $s2.ProcessId -ne 0) { $restarted = $true; $r.pid_after = $s2.ProcessId; break }
 }
 $r.restarted_after_crash = $restarted
@@ -77,23 +77,23 @@ $deadline = (Get-Date).AddMinutes(3)
 while (-not (Test-Path "$Src\host-done2.flag") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
 
 Step 'state protection'
-$state = 'C:\ProgramData\WdgaEAM\state.bin'
+$state = 'C:\ProgramData\EAM\state.bin'
 $bytes = [IO.File]::ReadAllBytes($state)
 $text = [Text.Encoding]::ASCII.GetString($bytes)
 $r.state_size = $bytes.Length
 $r.state_plaintext_visible = ($text -match 'sign_seed|device_id|box_priv')
-$r.acl_programdata = (& icacls 'C:\ProgramData\WdgaEAM' 2>&1 | Out-String)
-Copy-Item 'C:\ProgramData\WdgaEAM\agent.log*' $Out -ErrorAction SilentlyContinue
+$r.acl_programdata = (& icacls 'C:\ProgramData\EAM' 2>&1 | Out-String)
+Copy-Item 'C:\ProgramData\EAM\agent.log*' $Out -ErrorAction SilentlyContinue
 
 Step 'uninstall'
 $r.uninstall_output = (& $Exe uninstall 2>&1 | Out-String).Trim()
 $r.uninstall_exit = $LASTEXITCODE
 Start-Sleep -Seconds 2
-$r.service_after_uninstall = [string](Get-Service WdgaEAM -ErrorAction SilentlyContinue).Status
+$r.service_after_uninstall = [string](Get-Service EAM -ErrorAction SilentlyContinue).Status
 
 Step 'cleanup'
-Remove-Item 'C:\ProgramData\WdgaEAM', 'C:\Program Files\WdgaEAM', $Work -Recurse -Force -ErrorAction SilentlyContinue
-$r.leftovers = @(@('C:\ProgramData\WdgaEAM', 'C:\Program Files\WdgaEAM') | Where-Object { Test-Path $_ })
+Remove-Item 'C:\ProgramData\EAM', 'C:\Program Files\EAM', $Work -Recurse -Force -ErrorAction SilentlyContinue
+$r.leftovers = @(@('C:\ProgramData\EAM', 'C:\Program Files\EAM') | Where-Object { Test-Path $_ })
 Save 'guest.json' $r
 Step 'finished'
 '''

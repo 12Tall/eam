@@ -1,4 +1,4 @@
-"""WDGA EAM wire protocol v2 (docs/PROTOCOL.md) — must stay byte-compatible with
+"""EAM wire protocol v2 (docs/PROTOCOL.md) — must stay byte-compatible with
 agent/internal/protocol (Go). Cross-language vectors: testdata/vectors/.
 
 v2 hides metadata: devices are addressed by rotating per-device tags, enrollment is sealed
@@ -21,8 +21,10 @@ from nacl.exceptions import BadSignatureError, CryptoError
 from nacl.public import Box, PrivateKey, PublicKey
 from nacl.signing import SigningKey, VerifyKey
 
+from . import identity
+
 VERSION = 2
-SIG_CONTEXT = "wdga-eam/v2"
+SIG_CONTEXT = identity.SIGNING_CONTEXT
 MAX_ENVELOPE = 1 << 20
 MAX_PLAINTEXT = 8 << 20
 COMPRESS_ABOVE = 512
@@ -81,7 +83,7 @@ class Identity:
 
 def mqtt_password(link: bytes, tag_: str) -> str:
     """Broker password of an agent on a private broker (agent: protocol.MQTTPassword)."""
-    mac = hmac.new(link, f"wdga-eam/mqtt/v1|{tag_}".encode(), hashlib.sha256).digest()[:24]
+    mac = hmac.new(link, (identity.MQTT_AUTH_CONTEXT + tag_).encode(), hashlib.sha256).digest()[:24]
     return base64.urlsafe_b64encode(mac).decode().rstrip("=")
 
 
@@ -92,7 +94,7 @@ def device_id(sign_pub: bytes) -> str:
 def link_key(ident: Identity, peer_box_pub: bytes) -> bytes:
     """Per-device secret known only to that device and the server (derives topic tags)."""
     shared = Box(ident.box_key, PublicKey(peer_box_pub)).shared_key()
-    return hmac.new(shared, b"wdga-eam/link/v2", hashlib.sha256).digest()
+    return hmac.new(shared, identity.LINK_CONTEXT.encode(), hashlib.sha256).digest()
 
 
 def epoch(now: float | None = None) -> int:
@@ -247,7 +249,7 @@ def parse_message(pt: bytes) -> tuple[str, dict]:
 
 class Topics:
     def __init__(self, tenant: str):
-        self.prefix = f"wdga-eam/{tenant}"
+        self.prefix = identity.TOPIC_PREFIX + tenant
 
     @property
     def enroll(self) -> str:

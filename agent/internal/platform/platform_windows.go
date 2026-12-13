@@ -24,7 +24,7 @@ import (
 	"github.com/yusufpapurcu/wmi"
 	"golang.org/x/sys/windows/registry"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 type win struct {

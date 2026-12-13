@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlmodel import Session, col, select
 
 from . import notify
+from . import identity
 from . import protocol as p
 from .config import ServerKeys, Settings
 from .models import (OPEN_COMMAND_STATUSES, AuditLog, Blob, Command, Device, DeviceEvent, EnrollToken,
@@ -219,7 +220,7 @@ def set_policy(s: Session, pol: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- recovery-key vault
 
 def _aad(device_id: str, protector_id: str) -> bytes:
-    return f"wdga-eam/rk/v1|{device_id}|{protector_id}".encode()
+    return f"eam/rk/v1|{device_id}|{protector_id}".encode()
 
 
 def seal_secret(kek: bytes, device_id: str, protector_id: str, secret: str) -> tuple[str, str]:
@@ -297,7 +298,7 @@ def broker_authorize(keys: ServerKeys, tags: TagIndex, username: str, topic: str
     Agents may publish to the enroll topic, publish up/lwt and subscribe down on their own tags;
     a known device also on the neighbouring epochs' tags of the same device."""
     import re as _re
-    prefix = f"wdga-eam/{keys.tenant}/"
+    prefix = p.Topics(keys.tenant).prefix + "/"
     if action == "publish" and topic == prefix + "enroll":
         return {"result": "allow"}
     m = _re.fullmatch(_re.escape(prefix) + r"t/([a-z2-7]{24})/(up|down|lwt)", topic or "")
@@ -425,7 +426,7 @@ def uninstall_code(kek: bytes, device_id: str) -> str:
     """Per-device code that lets a local admin remove a tamper-protected agent (shown to admins, audited)."""
     import base64
     import hmac as _hmac
-    raw = _hmac.new(kek, b"wdga-eam/uninstall-code/v1|" + device_id.encode(), hashlib.sha256).digest()[:10]
+    raw = _hmac.new(kek, b"eam/uninstall-code/v1|" + device_id.encode(), hashlib.sha256).digest()[:10]
     code = base64.b32encode(raw).decode()  # 16 chars, A-Z2-7
     return "-".join(code[i:i + 4] for i in range(0, 16, 4))
 
@@ -435,8 +436,8 @@ def normalize_code(code: str) -> str:
 
 
 def uninstall_hash(device_id: str, code: str) -> str:
-    """What the agent stores: SHA-256("wdga-eam/uninstall/v1|" + device_id + "|" + code)."""
-    return hashlib.sha256(f"wdga-eam/uninstall/v1|{device_id}|{normalize_code(code)}".encode()).hexdigest()
+    """What the agent stores: SHA-256("eam/uninstall/v1|" + device_id + "|" + code)."""
+    return hashlib.sha256(f"{identity.UNINSTALL_HASH_CONTEXT}{device_id}|{normalize_code(code)}".encode()).hexdigest()
 
 
 def is_tamper(kind: str) -> bool:

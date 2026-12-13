@@ -3,7 +3,7 @@
 {% block content %}
 <div class="login">
   <div class="card">
-    <h1><span class="logo">◆</span> WDGA EAM</h1>
+    <h1><span class="logo">◆</span> {{ brand }}</h1>
     <p class="muted">{{ t('login.subtitle') }}</p>
     {% if error %}<p class="alert bad">{{ t('login.error') }}</p>{% endif %}
     <form method="post" action="/login" class="stack">

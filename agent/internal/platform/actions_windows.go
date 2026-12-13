@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 var (

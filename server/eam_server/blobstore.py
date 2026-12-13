@@ -5,7 +5,7 @@ Format of data/blobs/<id>:
     record_i = AES-256-GCM(key, nonce = prefix || be32(i), plaintext chunk_i, aad = id || be64(i) || final)
 
 Every chunk is CHUNK bytes except the last (which may be empty); the final flag in the AAD stops
-truncation and reordering. key = HMAC-SHA256(KEK, "wdga-eam/blob/v1|" + id)."""
+truncation and reordering. key = HMAC-SHA256(KEK, "eam/blob/v1|" + id)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ class BlobError(Exception):
 
 
 def blob_key(kek: bytes, blob_id: str) -> bytes:
-    return hmac.new(kek, b"wdga-eam/blob/v1|" + blob_id.encode(), hashlib.sha256).digest()
+    return hmac.new(kek, b"eam/blob/v1|" + blob_id.encode(), hashlib.sha256).digest()
 
 
 def _aad(blob_id: str, i: int, final: bool) -> bytes:

@@ -1,4 +1,4 @@
-# WDGA EAM server (office server, behind NAT).
+# EAM server (office server, behind NAT).
 #   cp .env.example .env   # set EAM_ADMIN_PASSWORD and EAM_LAN_BIND
 #   mkdir -p data && docker compose up -d --build
 # Local TLS test broker instead of the public one (make dev-certs first):
@@ -6,7 +6,7 @@
 services:
   eam-server:
     build: ./server
-    image: wdga-eam-server:0.4.0
+    image: eam-server:0.4.0
     restart: unless-stopped
     user: "${EAM_UID:-1000}:${EAM_GID:-1000}"
     environment:

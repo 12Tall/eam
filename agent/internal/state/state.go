@@ -10,7 +10,7 @@ import (
 	"slices"
 	"sync"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 const maxDone = 1000

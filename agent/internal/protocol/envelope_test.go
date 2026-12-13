@@ -2,12 +2,15 @@ package protocol
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"eam/agent/internal/identity"
 )
 
 func mustID(t *testing.T) *Identity {
@@ -161,7 +164,7 @@ type vecFile struct {
 }
 
 func detKey(label string) []byte {
-	h := sha256.Sum256([]byte("wdga-eam test " + label))
+	h := sha256.Sum256([]byte(identity.TestSeedContext + label))
 	return h[:]
 }
 
@@ -277,19 +280,33 @@ func TestOpenVectors(t *testing.T) {
 
 func TestTopicLayout(t *testing.T) {
 	tp := NewTopics("ab")
-	if tp.Up("x") != "wdga-eam/ab/t/x/up" || tp.Down("x") != "wdga-eam/ab/t/x/down" || tp.LWT("x") != "wdga-eam/ab/t/x/lwt" || tp.Enroll() != "wdga-eam/ab/enroll" {
+	if tp.Up("x") != "eam/ab/t/x/up" || tp.Down("x") != "eam/ab/t/x/down" || tp.LWT("x") != "eam/ab/t/x/lwt" || tp.Enroll() != "eam/ab/enroll" {
 		t.Fatal("topic layout must match docs/PROTOCOL.md and the server")
 	}
 }
 
 func TestMQTTPasswordVector(t *testing.T) {
-	var link [32]byte
-	for i := range link {
-		link[i] = byte(i)
+	data, err := os.ReadFile(filepath.Join(vectorDir, "identity_vectors.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := MQTTPassword(link, "abcdefghijklmnopqrstuvwx"); got != mqttPasswordVector {
+	var vectors struct {
+		MQTT struct {
+			LinkHex  string `json:"link_hex"`
+			Tag      string `json:"tag"`
+			Password string `json:"password"`
+		} `json:"mqtt"`
+	}
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := hex.DecodeString(vectors.MQTT.LinkHex)
+	if err != nil || len(raw) != 32 {
+		t.Fatal("invalid synthetic link key")
+	}
+	var link [32]byte
+	copy(link[:], raw)
+	if got := MQTTPassword(link, vectors.MQTT.Tag); got != vectors.MQTT.Password {
 		t.Fatalf("MQTTPassword = %s", got)
 	}
 }
-
-const mqttPasswordVector = "NBRKaVzwXfDYkfyfn1XNNjl03pnf09RU"

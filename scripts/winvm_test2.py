@@ -36,8 +36,8 @@ Copy-Item "$Src\eam-agent.exe", "$Src\eam-agent.json" $Work -Force
 '''
 
 CLEANUP_JOB = r'''
-& 'C:\Program Files\WdgaEAM\eam-agent.exe' uninstall
-Remove-Item 'C:\ProgramData\WdgaEAM', 'C:\Program Files\WdgaEAM' -Recurse -Force -ErrorAction SilentlyContinue
+& 'C:\Program Files\EAM\eam-agent.exe' uninstall
+Remove-Item 'C:\ProgramData\EAM', 'C:\Program Files\EAM' -Recurse -Force -ErrorAction SilentlyContinue
 '''
 
 
@@ -224,7 +224,7 @@ def run_test2(vm: Path, broker_host_url: str, broker_guest_url: str, timeout: in
         check("dry-run left C: decrypted", vol().get("volume_status") == "FullyDecrypted", vol())
 
         print("\n== B. message + BitLocker enable (escrow first)")
-        ok, res, _ = command("message.show", title="EAM test", text="Hello from WDGA EAM")
+        ok, res, _ = command("message.show", title="EAM test", text="Hello from EAM")
         check("message.show", ok, res.get("error"))
         ok, res, t_enable = command("bitlocker.enable", used_space_only="true", method="XtsAes256", timeout_s=400)
         check("bitlocker.enable started", ok, res.get("output") or res.get("error"))

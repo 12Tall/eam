@@ -18,14 +18,15 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"wdga-eam/agent/internal/config"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/config"
+	"eam/agent/internal/identity"
+	"eam/agent/internal/state"
 )
 
 const (
-	Name        = "WdgaEAM"
-	DisplayName = "WDGA Endpoint Asset Management Agent"
-	Description = "Inventory, recovery-key escrow and remote lock/wipe for WDGA managed devices."
+	Name        = identity.WindowsServiceName
+	DisplayName = "Endpoint Asset Management Agent"
+	Description = "Inventory, recovery-key escrow and remote lock/wipe for " + identity.ProductName + " managed devices."
 )
 
 func DefaultDataDir() string {
@@ -33,7 +34,7 @@ func DefaultDataDir() string {
 	if pd == "" {
 		pd = `C:\ProgramData`
 	}
-	return filepath.Join(pd, "WdgaEAM")
+	return filepath.Join(pd, identity.WindowsDirectoryName)
 }
 
 func installDir() string {
@@ -41,7 +42,7 @@ func installDir() string {
 	if pf == "" {
 		pf = `C:\Program Files`
 	}
-	return filepath.Join(pf, "WdgaEAM")
+	return filepath.Join(pf, identity.WindowsDirectoryName)
 }
 
 // IsService reports whether we were started by the Service Control Manager.
@@ -245,7 +246,7 @@ func Uninstall(code string) error {
 			return errors.New("the agent rejected the code (wrong code or too many attempts); the attempt was reported to the console")
 		}
 	}
-	return errors.New("the agent did not pick up the request (is the WdgaEAM service running?)")
+	return fmt.Errorf("the agent did not pick up the request (is the %s service running?)", Name)
 }
 
 func sameFile(a, b string) bool {

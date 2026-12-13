@@ -21,7 +21,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 
 def _name(cn: str) -> x509.Name:
-    return x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "WDGA (test)"), x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    return x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "EAM (test)"), x509.NameAttribute(NameOID.COMMON_NAME, cn)])
 
 
 def ensure(out: Path) -> Path:
@@ -31,7 +31,7 @@ def ensure(out: Path) -> Path:
         return pfx
     now = dt.datetime.now(dt.UTC)
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    ca = (x509.CertificateBuilder().subject_name(_name("WDGA EAM Test Code Signing CA")).issuer_name(_name("WDGA EAM Test Code Signing CA"))
+    ca = (x509.CertificateBuilder().subject_name(_name("EAM Test Code Signing CA")).issuer_name(_name("EAM Test Code Signing CA"))
           .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
           .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=3650))
           .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
@@ -40,7 +40,7 @@ def ensure(out: Path) -> Path:
           .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
           .sign(ca_key, hashes.SHA256()))
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    cert = (x509.CertificateBuilder().subject_name(_name("WDGA EAM Test Code Signing")).issuer_name(ca.subject)
+    cert = (x509.CertificateBuilder().subject_name(_name("EAM Test Code Signing")).issuer_name(ca.subject)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=1095))
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
@@ -55,7 +55,7 @@ def ensure(out: Path) -> Path:
     fd = os.open(out / "test-codesign.pass", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(password)
-    data = pkcs12.serialize_key_and_certificates(b"wdga-eam-test-codesign", key, cert, [ca],
+    data = pkcs12.serialize_key_and_certificates(b"eam-test-codesign", key, cert, [ca],
                                                  serialization.BestAvailableEncryption(password.encode()))
     fd = os.open(pfx, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 // sim is a simulated Windows endpoint for development and e2e tests on Linux.

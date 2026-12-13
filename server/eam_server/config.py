@@ -112,7 +112,7 @@ class ServerKeys:
     @property
     def db_key(self) -> bytes:
         """SQLCipher raw key, derived from the KEK (the database is encrypted as a whole)."""
-        return hmac.new(self.kek, b"wdga-eam/db/v1", hashlib.sha256).digest()
+        return hmac.new(self.kek, b"eam/db/v1", hashlib.sha256).digest()
 
 
 def _write_private(path: Path, data: bytes) -> None:

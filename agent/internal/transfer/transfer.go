@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 var reID = regexp.MustCompile(`^[0-9a-f]{32}$`)

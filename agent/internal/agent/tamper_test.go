@@ -4,12 +4,13 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"wdga-eam/agent/internal/protocol"
-	"wdga-eam/agent/internal/state"
+	"eam/agent/internal/protocol"
+	"eam/agent/internal/state"
 )
 
 type fakeHost struct{ uninstalled int }
@@ -66,10 +67,22 @@ func TestPolicyKeepsUninstallHash(t *testing.T) {
 
 // Same vector as server/tests/test_phase4.py (cross-language check of the uninstall hash).
 func TestUninstallHashVector(t *testing.T) {
-	got := UninstallHash("abcdefghijklmnopqrstuvwx", "abcd-efgh ijkl-mnop")
-	if got != uninstallVector {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "vectors", "identity_vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors struct {
+		Uninstall struct {
+			DeviceID string `json:"device_id"`
+			Code     string `json:"code"`
+			Hash     string `json:"hash"`
+		} `json:"uninstall"`
+	}
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	got := UninstallHash(vectors.Uninstall.DeviceID, vectors.Uninstall.Code)
+	if got != vectors.Uninstall.Hash {
 		t.Fatalf("UninstallHash = %s", got)
 	}
 }
-
-const uninstallVector = "7947156269acadf9d835019610bef11ed70d11eabeb245b62556708a16fd9e79"

@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"wdga-eam/agent/internal/protocol"
+	"eam/agent/internal/protocol"
 )
 
 type Platform interface {

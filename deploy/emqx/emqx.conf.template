@@ -1,4 +1,4 @@
-## Private EMQX for WDGA EAM (docker compose --profile private-broker; see README "Private broker").
+## Private EMQX for EAM (docker compose --profile private-broker; see README "Private broker").
 ## __HOOK_URL__ / __HOOK_SECRET__ are filled in by `scripts/emqx_conf.py` (or by hand).
 ## Agents sign in with username = their daily topic tag and an HMAC password derived from the
 ## device<->server link key; the broker asks the EAM server (POST /mqtt/auth, /mqtt/acl) for every
@@ -9,7 +9,7 @@ node {
   cookie = "__COOKIE__"
   data_dir = "data"
 }
-cluster { name = wdgaeam, discovery_strategy = manual }
+cluster { name = eam, discovery_strategy = manual }
 dashboard { listeners.http { bind = 0 } }          # no dashboard on this broker
 
 listeners.tcp.default { enable = false }           # TLS only

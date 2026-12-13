@@ -1,6 +1,6 @@
 # Third-party notices
 
-The repository's MIT license covers the WDGA EAM project code. Third-party
+The repository's MIT license covers the EAM project code. Third-party
 components retain their own licenses; the project license does not replace them.
 
 ## Vendored browser library: htmx 2.0.4

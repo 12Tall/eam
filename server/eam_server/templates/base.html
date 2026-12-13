@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ t('app.name') }}{% endblock %} · WDGA EAM</title>
+  <title>{% block title %}{{ t('app.name') }}{% endblock %} · {{ brand }}</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 {% if user %}
 {% set path = request.url.path %}
 <header class="top">
-  <a class="brand" href="/devices"><span class="logo">◆</span> WDGA EAM</a>
+  <a class="brand" href="/devices"><span class="logo">◆</span> {{ brand }}</a>
   <nav>
     <a href="/devices" class="{{ 'on' if path.startswith('/devices') }}">{{ t('nav.devices') }}</a>
     <a href="/enrollments" class="{{ 'on' if path.startswith('/enrollments') }}">{{ t('nav.enrollments') }}{% if pending_count %} <span class="count">{{ pending_count }}</span>{% endif %}</a>

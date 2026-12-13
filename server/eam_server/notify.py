@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from . import identity
 from .config import Settings
 
 log = logging.getLogger("eam.notify")
@@ -75,7 +76,7 @@ def url(cfg: dict[str, Any]) -> str:
 def _post(target: str, title: str, message: str, priority: str, tags: list[str]) -> tuple[bool, str]:
     try:
         r = httpx.post(target, content=message.encode("utf-8"), timeout=10, headers={
-            "Title": title, "Priority": priority, "Tags": ",".join(tags), "User-Agent": "wdga-eam"})
+            "Title": title, "Priority": priority, "Tags": ",".join(tags), "User-Agent": identity.HTTP_USER_AGENT})
         return r.status_code // 100 == 2, f"HTTP {r.status_code}"
     except httpx.HTTPError as e:
         return False, type(e).__name__
@@ -96,4 +97,4 @@ def send(title: str, message: str, priority: str = "default", tags: list[str] | 
 
 
 def test(settings: Settings) -> tuple[bool, str]:
-    return _post(url(load(settings)), "WDGA EAM test", "Notifications are working.", "default", ["white_check_mark"])
+    return _post(url(load(settings)), f"{identity.PRODUCT_NAME} test", "Notifications are working.", "default", ["white_check_mark"])

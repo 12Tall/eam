@@ -1,4 +1,4 @@
-"""Dedicated Windows test VM for WDGA EAM (dockur/windows + TLS Mosquitto).
+"""Dedicated Windows test VM for EAM (dockur/windows + TLS Mosquitto).
 
     uv run --project server python scripts/winvm.py up       # create/start VM + TLS broker
     uv run --project server python scripts/winvm.py status   # container + guest runner state
@@ -27,6 +27,8 @@ import sys
 import time
 from pathlib import Path
 
+from eam_server import identity
+
 
 ROOT = Path(__file__).resolve().parents[1]
 VM = ROOT / ".vm"
@@ -36,7 +38,8 @@ BROKER_HOST_URL = "mqtts://127.0.0.1:18883"        # as seen from the host (serv
 
 
 def compose(*args: str, check: bool = True, capture: bool = False) -> subprocess.CompletedProcess:
-    env = dict(os.environ, EAM_VM_ROOT=str(VM))
+    env = dict(os.environ, EAM_VM_ROOT=str(VM), EAM_VM_NAME=identity.VM_NAME,
+               EAM_VM_BROKER_NAME=identity.VM_BROKER_NAME)
     env.update(dict(line.split("=", 1) for line in (VM / "compose.env").read_text().split() if "=" in line))
     return subprocess.run(["docker", "compose", "-f", str(COMPOSE), *args], env=env, check=check,
                           capture_output=capture, text=True)
@@ -51,7 +54,7 @@ def ensure_tls() -> None:
     """Private test CA + broker certificate valid for the host (127.0.0.1) and guest (172.31.250.20) addresses."""
     import devtls  # noqa: PLC0415
 
-    devtls.ensure(VM / "tls", ips=["172.31.250.20"], dns=["wdga-eam-winvm-broker"])
+    devtls.ensure(VM / "tls", ips=["172.31.250.20"], dns=[identity.VM_BROKER_NAME])
 
 
 def up() -> None:
@@ -66,7 +69,7 @@ def up() -> None:
 
 
 IMAGE = "ghcr.io/dockur/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea"
-CONTAINER = "wdga-eam-winvm"
+CONTAINER = identity.VM_NAME
 STATE_FILES = ("windows.vars", "windows.tpm")   # UEFI variables + TPM state belong to a disk snapshot
 
 

@@ -1,4 +1,4 @@
-module wdga-eam/agent
+module eam/agent
 
 go 1.26.5
 
