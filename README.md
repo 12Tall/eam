@@ -12,6 +12,7 @@ signed and end-to-end encrypted on top of TLS, devices are addressed by rotating
 | **Protocol** | v2: Ed25519 + NaCl box, padded frames, rotating per-device topic tags, anonymous enrollment — `docs/PROTOCOL.md` |
 | **Design** | architecture, threat model, lock/wipe mechanics — `docs/DESIGN.md` |
 | **Plan** | phases and status — `docs/ROADMAP.md` |
+| **CI** | GitHub Actions checks and validation boundaries — `docs/CI.md` |
 | **Runbook** | lost-device helpdesk steps + deploy checklist (EN/中文) — `docs/RUNBOOK.md` |
 
 **Status: Phase 4 (v0.4)** — enrollment with admin approval, full inventory, BitLocker
@@ -136,6 +137,11 @@ scripts/      e2e.py (end-to-end), winvm*.py (Windows VM tests), devtls.py, ece_
 deploy/       dev broker config
 docs/         DESIGN, PROTOCOL, ROADMAP
 ```
+
+## License
+
+WDGA EAM is licensed under the [MIT License](LICENSE). Third-party components
+retain their own licenses; see [Third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Security notes (prototype)
 - The SQLCipher database key and the recovery-key encryption both derive from `data/kek.key`.

@@ -1,0 +1,11 @@
+# Only send the files used by the server Dockerfile to the build context.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!eam_server/
+!eam_server/**
+
+# Do not copy generated Python bytecode into the image.
+eam_server/**/__pycache__/
+eam_server/**/*.pyc
