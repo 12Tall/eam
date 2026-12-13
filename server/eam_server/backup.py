@@ -3,6 +3,7 @@
     python -m eam_server backup  --out eam-backup.eamb          (passphrase from EAM_BACKUP_PASSPHRASE or prompt)
     python -m eam_server restore --in eam-backup.eamb [--force]
     python -m eam_server backup  --verify eam-backup.eamb
+    python -m eam_server backup  --check-recovery eam-backup.eamb   (offline, temporary restore)
 
 An encrypted recovery bundle contains server data: keys.json (server signing/box keys),
 the KEK (unless it comes from EAM_KEK and --no-kek is given), a consistent online copy
@@ -16,6 +17,7 @@ therefore encrypted with a passphrase:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -24,6 +26,7 @@ import tarfile
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -31,7 +34,7 @@ from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import identity
-from .config import NOTIFY_CONFIG_FILENAME, Settings, read_kek_source
+from .config import NOTIFY_CONFIG_FILENAME, Settings, load_keys, read_kek_source
 
 MAGIC = b"EAMBAK1\x00"
 CHUNK = 1 << 20
@@ -57,6 +60,12 @@ def _aad(i: int, final: bool) -> bytes:
     return struct.pack(">QB", i, 1 if final else 0)
 
 
+def _table_counts(conn) -> dict[str, int]:
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    return {name: conn.execute('SELECT count(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0]
+            for name in tables}
+
+
 def _db_snapshot(settings: Settings, db_key: bytes, dest: Path) -> dict[str, int]:
     """Online, consistent copy of the SQLCipher database (same key), plus row counts for checking."""
     from .db import _connect
@@ -64,8 +73,7 @@ def _db_snapshot(settings: Settings, db_key: bytes, dest: Path) -> dict[str, int
     dst = _connect(dest, db_key)
     try:
         src.backup(dst)
-        tables = [r[0] for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-        return {t: dst.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
+        return _table_counts(dst)
     finally:
         dst.close()
         src.close()
@@ -262,6 +270,58 @@ def verify(path: Path, passphrase: str) -> dict:
     tar, buf = _open_tar(path, passphrase)
     with tar, buf:
         return _manifest(tar)
+
+
+def check_recovery(path: Path, passphrase: str, *, external_kek: str | None = None) -> dict:
+    """Check a disposable restore without startup, migrations, delivery or plaintext output.
+
+    An archived KEK takes precedence; an explicitly supplied external KEK is used only
+    when the archive excludes it. This proves neither live-snapshot atomicity nor fleet recovery.
+    """
+    from .blobstore import read_blob
+    from .db import _connect
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="eam-recovery-") as tmp:
+            settings = Settings(data_dir=Path(tmp), mqtt_enabled=False, endpoint_enabled=False,
+                                public_ip_detect=False, upnp=False)
+            manifest = restore(settings, path, passphrase)
+            encoded_kek = settings.kek_path.read_text().strip() if settings.kek_path.exists() else external_kek
+            if not encoded_kek:
+                raise BackupError("offline recovery requires the separately preserved original KEK")
+            keys = load_keys(settings, kek_b64=encoded_kek)
+            with closing(_connect(settings.db_path, keys.db_key, readonly=True)) as conn:
+                if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise BackupError("offline recovery database integrity check failed")
+                if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise BackupError("offline recovery database reference check failed")
+                counts = _table_counts(conn)
+                if (any(type(n) is not int or n < 0 for n in manifest["tables"].values())
+                        or counts != manifest["tables"]):
+                    raise BackupError("offline recovery database counts do not match the archive manifest")
+                # No ORM startup or migrations; missing verification columns fail closed.
+                rows = conn.execute('SELECT id, size, sha256 FROM blob WHERE deleted_at IS NULL')
+                archived = set(manifest["files"])
+                blob_count = blob_bytes = 0
+                for blob_id, expected_size, expected_sha in rows:
+                    if not isinstance(blob_id, str) or f"blobs/{blob_id}" not in archived:
+                        raise BackupError("offline recovery is missing an active blob")
+                    digest, size = hashlib.sha256(), 0
+                    for chunk in read_blob(settings.blob_dir / blob_id, keys.kek, blob_id):
+                        digest.update(chunk)
+                        size += len(chunk)
+                    if type(expected_size) is not int or size != expected_size or digest.hexdigest() != expected_sha:
+                        raise BackupError("offline recovery blob metadata does not match its content")
+                    blob_count += 1
+                    blob_bytes += size
+            return {"archive_verified": True, "database_verified": True,
+                    "tables_checked": len(counts), "rows_checked": sum(counts.values()),
+                    "active_blobs_verified": blob_count, "blob_bytes_verified": blob_bytes}
+    except BackupError:
+        raise
+    except Exception as e:
+        # Do not expose file paths, SQL text, identities, blob IDs or cryptographic material.
+        raise BackupError("offline recovery could not be verified (key, database, schema or stored file)") from e
 
 
 def restore(settings: Settings, path: Path, passphrase: str, force: bool = False) -> dict:

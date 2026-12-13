@@ -6,7 +6,8 @@
     python -m eam_server serve [--host H] [--port P]
     python -m eam_server info                       print tenant and server public keys
     python -m eam_server backup --out FILE          encrypted backup of keys, KEK, database, blobs
-    python -m eam_server backup --verify FILE       check a backup (passphrase: EAM_BACKUP_PASSPHRASE or prompt)
+    python -m eam_server backup --verify FILE       check archive integrity (passphrase: env or prompt)
+    python -m eam_server backup --check-recovery FILE  offline database/blob check in a temporary directory
     python -m eam_server restore --in FILE [--force]
     python -m eam_server export-db --out FILE        plain (UNENCRYPTED) SQLite copy for inspection only
     python -m eam_server rotate-keys                new server key generation (restart the server afterwards)
@@ -99,6 +100,11 @@ def _backup_cli(settings: Settings, args, keys) -> int:
             if "kek.key" not in m["files"]:
                 print("note: the backup has no KEK - set EAM_KEK to the original value before starting the server")
             return 0
+        if args.check_recovery:
+            report = backup.check_recovery(args.check_recovery, _passphrase(False),
+                                           external_kek=os.environ.get("EAM_KEK"))
+            print(json.dumps(report, indent=2))
+            return 0
         if args.verify:
             m = backup.verify(args.verify, _passphrase(False))
             print(json.dumps({k: m[k] for k in ("created_at", "tables")}, indent=2))
@@ -134,8 +140,10 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--no-tamper-protection", action="store_true", help="agent can be stopped/removed by local admins")
     ct.add_argument("--out")
     bk = sub.add_parser("backup")
-    bk.add_argument("--out")
-    bk.add_argument("--verify")
+    backup_mode = bk.add_mutually_exclusive_group(required=True)
+    backup_mode.add_argument("--out")
+    backup_mode.add_argument("--verify")
+    backup_mode.add_argument("--check-recovery", help="verify database and active blobs offline; no service startup")
     bk.add_argument("--no-kek", action="store_true", help="do not include an EAM_KEK from the environment")
     ed = sub.add_parser("export-db")
     ed.add_argument("--out", required=True)
@@ -151,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
 
     os.umask(0o077)  # database and keys hold secrets: owner-only files
     settings = Settings()
-    if args.cmd in ("restore", "backup") and (args.cmd == "restore" or args.verify):
+    if args.cmd in ("restore", "backup") and (args.cmd == "restore" or args.verify or args.check_recovery):
         return _backup_cli(settings, args, None)
     keys, engine = _bootstrap(settings)
     if args.cmd == "backup":

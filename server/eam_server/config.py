@@ -153,10 +153,12 @@ def read_kek_source(settings: Settings) -> tuple[str, bool]:
     return settings.kek_path.read_text().strip(), False
 
 
-def load_keys(settings: Settings) -> ServerKeys:
+def load_keys(settings: Settings, *, kek_b64: str | None = None) -> ServerKeys:
+    """Load identities; an explicit KEK is used only by isolated recovery verification."""
     doc = json.loads(settings.keys_path.read_text())
-    kek_b64, _ = read_kek_source(settings)
-    kek = b64d(kek_b64)
+    if kek_b64 is None:
+        kek_b64, _ = read_kek_source(settings)
+    kek = b64d(kek_b64.strip())
     if len(kek) != 32:
         raise ValueError("KEK must be 32 bytes (base64)")
     idents = {0: Identity(b64d(doc["sign_seed"]), b64d(doc["box_priv"]))}

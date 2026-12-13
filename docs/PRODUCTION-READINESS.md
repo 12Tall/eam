@@ -89,6 +89,25 @@ Recovery must not resume pending endpoint commands or send queued alerts during 
 - Verify legacy bundles without optional configuration remain readable.
 - Record archive verification, database usability and live recovery exercise as different evidence levels.
 
+### 3.4 Offline recovery verification (B2a)
+
+`python -m eam_server backup --check-recovery FILE` performs a temporary private-directory restore.
+It authenticates the archive, loads the archived identity and opens SQLCipher in read-only/query-only mode.
+It checks database integrity, foreign-key consistency and exact manifest table counts.
+Every non-deleted blob row must have an archived file with valid encryption, matching plaintext length and SHA-256.
+Soft-deleted blobs are not required; unreferenced files are not certified as active data.
+
+No bootstrap, schema migration, worker, notification sender or device connection runs.
+The configured live data directory is not used for restoration. Success prints aggregate counts only.
+Archive-contained KEKs take precedence over host environment keys; only excluded keys require the original `EAM_KEK`.
+The library requires that external key as an explicit argument, rather than silently reading the environment.
+
+Private temporary files are removed on normal completion and handled failure. A host crash or hard kill can leave remnants.
+Allow scratch space for archive decompression and restored files; checking every active blob can be I/O intensive.
+The check does not certify application-version compatibility, endpoint TLS usability, notification configuration semantics,
+live snapshot atomicity, startup, connectivity or whole-fleet recovery. These remain separate release gates.
+`--verify` keeps its archive-only meaning; backup modes are mutually exclusive to reject ambiguous invocations.
+
 ## 4. Database migration contract
 
 Replace implicit production schema guessing with an explicit schema version and an ordered migration registry.
@@ -176,10 +195,11 @@ Asset owners, departments, groups and extended lifecycle workflows remain option
 | --- | --- | --- |
 | D1 | Approved production target | This specification and corrected cross-references |
 | B1 | D1 | Backup inventory, KEK precedence and restore preflight with synthetic-data regression tests |
-| B2 | B1 | Coordinated live-backup consistency and offline recovery validation design/implementation |
-| M1 | Verified backup/recovery baseline | Versioned schema and migration failure handling |
+| B2a | B1 | Offline temporary restore: read-only database and active-blob verification |
+| B2b | B2a | Coordinated database, blob, identity and configuration snapshots |
+| M1 | B2a and B2b | Versioned schema and migration failure handling |
 | N1 | M1 and delivery policy confirmation | Durable notification outbox |
-| O1 | B2, M1, N1 and agreed service targets | Health/retention/acceptance documentation and tests |
+| O1 | B2a, B2b, M1, N1 and agreed service targets | Health/retention/acceptance documentation and tests |
 
 Each batch is independently reviewed and verified. Do not call later rows implemented because their design is written.
 UI work first offers an optional UX review; delegation is not implied by automatic development.

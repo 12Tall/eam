@@ -113,6 +113,21 @@ docker compose exec eam-server python -m eam_server rotate-keys
 docker compose exec eam-server python -m eam_server create-token --label office --out /data/agent.json
 ```
 
+### Offline backup check (no service startup)
+
+In the installed server Python environment, run:
+
+```bash
+python -m eam_server backup --check-recovery /path/to/snapshot.eamb
+```
+
+Supply the backup passphrase through the prompt or `EAM_BACKUP_PASSPHRASE`.
+If the archive excludes its KEK, separately provide the original `EAM_KEK`; an included KEK takes precedence.
+The command restores only into a private temporary directory, checks database integrity/counts and active-blob
+content hashes, then cleans up on success or handled failure. It does not use the live data directory or start workers.
+Allow enough private scratch space. Success is not a live recovery drill or proof of a consistent online snapshot.
+`backup --verify FILE` remains the cheaper archive-only check; select only one backup mode per invocation.
+
 ---
 
 # 中文
@@ -190,3 +205,17 @@ docker compose exec eam-server python -m eam_server create-token --label office 
 - [ ] 在**一台备用笔记本**（带真实 TPM + Secure Boot）上完整演练：启用 BitLocker、恢复锁定→输入密钥→解锁，再做
       加密擦除。确认恢复界面显示你的丢失提示、托管密钥可用。
 - [ ] 轮换一次服务器密钥（设置 → 服务器身份），确认设备保持在线。
+
+## 5. 离线验证备份（不启动服务）
+
+在已安装服务器依赖的 Python 环境执行：
+
+```bash
+python -m eam_server backup --check-recovery /path/to/snapshot.eamb
+```
+
+通过提示或 `EAM_BACKUP_PASSPHRASE` 提供备份口令。若包内不含 KEK，另行提供原始 `EAM_KEK`；包内 KEK 优先。
+仅恢复到私有临时目录，核查数据库完整性、表计数和有效 blob 的内容摘要；正常结束或异常返回时清理临时文件。
+不使用现有数据目录，不启动工作器，不投递告警或设备命令。应预留足够临时空间。
+成功仅证明离线检查项通过，不代表在线快照原子性、整机恢复或设备连接已验收。
+`backup --verify FILE` 仍只验证归档；每次调用只能选择一种备份模式。

@@ -19,9 +19,12 @@ log = logging.getLogger("eam.db")
 _SQLITE_HEADER = b"SQLite format 3\x00"
 
 
-def _connect(path: Path, key: bytes) -> sqlcipher3.Connection:
-    conn = sqlcipher3.connect(str(path), check_same_thread=False, timeout=30)
+def _connect(path: Path, key: bytes, *, readonly: bool = False) -> sqlcipher3.Connection:
+    target = Path(path).resolve().as_uri() + "?mode=ro" if readonly else str(path)
+    conn = sqlcipher3.connect(target, uri=readonly, check_same_thread=False, timeout=30)
     conn.execute(f"PRAGMA key = \"x'{key.hex()}'\"")  # raw 256-bit key: no per-connection KDF cost
+    if readonly:
+        conn.execute("PRAGMA query_only=ON")
     return conn
 
 
