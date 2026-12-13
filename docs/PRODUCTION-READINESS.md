@@ -1,0 +1,187 @@
+# EAM — Production readiness design
+
+Status: implementation specification with explicit release gates, not a production acceptance report.
+Baseline: `faf7756`; Windows 10/11, fewer than 500 managed devices, single organisation.
+The production-readiness target is approved. Deployment choices and service targets below are not yet approved.
+
+## 1. Scope and evidence
+
+Keep the existing agent/server architecture. This work improves server reliability, recovery and accountable operation.
+It does not add remote execution, collection, erasure, anti-removal or autonomous endpoint workflows.
+No cross-platform agent, multi-tenant service or directory-service integration is introduced.
+
+| Existing capability | Evidence boundary |
+| --- | --- |
+| EAM shared identity and protocol vectors | Generated identity checks and cross-language tests |
+| GitHub CI | Go/Python tests, static checks, Windows cross-build, Compose and server image build |
+| Encrypted backup and restore | Existing unit tests; not a complete disaster-recovery exercise |
+| Alerts | Optional ntfy delivery; current implementation is a single background POST |
+| Database schema evolution | Current implementation creates tables and adds missing columns |
+| Windows installation and device functions | Historical VM reports predate the rename; fresh acceptance is still required |
+
+The old gap report is historical: CI and shared identity are already delivered, not future work.
+A test result belongs to its exact revision, platform and configuration; it cannot certify later artifacts.
+
+## 2. Decisions and production gates
+
+| Gate | Rule |
+| --- | --- |
+| Broker | Public broker remains a prototype-compatible option; private EMQX is recommended for production |
+| Authentication | Do not silently reintroduce TOTP, which was previously declined |
+| Code signing | Keep current options; production signing and certificate custody require an explicit decision |
+| Admin access | No public exposure of the admin interface; production transport/session protection must be documented |
+| Recovery | Owner must approve RPO, RTO, off-site destination and recovery-key custody |
+| Privacy | Owner must approve collection notice, permitted external services and category-specific retention |
+| Capacity | Measure the agreed device count and workload before promising latency or resource targets |
+| Windows | Agree supported editions/builds, TPM/Secure Boot hardware and isolated test scope |
+
+Unresolved gates block production release, not independent unit-tested reliability work.
+Public MQTT confidentiality does not guarantee availability or conceal timing, volume and client network metadata.
+The existing private-broker scheme is HMAC authentication plus ACLs, not per-device mTLS.
+
+Do not infer approval for new authentication, cloud providers, certificate purchases or fleet operations from the target alone.
+Any accepted exception must have an owner, rationale, review date and compensating controls.
+
+## 3. Backup and recovery contract
+
+### 3.1 Recovery inventory
+
+| Item | Treatment |
+| --- | --- |
+| SQLCipher database | Consistent database snapshot; preserve encryption and later schema-version metadata |
+| Server identity generations and session secret | Include `keys.json` in the encrypted bundle |
+| KEK | Follow runtime source precedence: `EAM_KEK`, otherwise the on-disk key |
+| `--no-kek` | Existing CLI semantics: exclude an environment-provided KEK, not the on-disk key |
+| Notification configuration | Include optional `notify.json`; restore the same channel without contacting the provider |
+| File endpoint TLS material | Include optional existing certificate/key files |
+| Stored blobs | Include complete files, never `.part` files; cross-resource consistency needs separate acceptance |
+| Deployment environment and broker configuration | Maintain a separate protected recovery inventory; not implicitly archived |
+| Backup passphrase and external KEK | Keep separately from the backup, with separately controlled access |
+| Plain SQLite exports | Sensitive inspection artifacts, never a replacement for an encrypted recovery bundle |
+
+Use one shared notification filename and one archive layout definition across producers and consumers.
+Older EAM bundles without `notify.json` remain readable; absence is not silently described as restored notification settings.
+This does not promise compatibility with identities from before the EAM rename.
+
+### 3.2 Verification and recovery stages
+
+1. Authenticate/decrypt the complete bundle before writing restored files.
+2. Validate the manifest, supported format, required entries, inventory agreement and permitted regular-file layout.
+3. Refuse a non-empty target by default. The explicit legacy `--force` option is not used by automated development.
+4. Restore private files with owner-only permissions; do not start background services or send notifications.
+5. With the intended external configuration, prove the database can be opened and representative stored data recovered.
+6. Separately prove service startup, broker reachability, alert delivery and operator access in an authorised exercise.
+
+Archive verification alone does not prove the KEK is available or the database can be used.
+Per-file replacement is not a whole-directory transaction: an I/O failure may leave a partial target.
+A failed target must remain offline and be discarded or inspected before a fresh empty-directory restore.
+
+Database snapshots do not by themselves make concurrent blobs, identity rotation and configuration changes atomic.
+A coordinated checkpoint/quiescence mechanism is a follow-up gate before claiming a consistent live full-system backup.
+Recovery must not resume pending endpoint commands or send queued alerts during offline verification.
+
+### 3.3 Acceptance
+
+- Round-trip optional notification/TLS configuration, identities, database and representative blobs in temporary directories.
+- Preserve active environment KEK precedence even when an obsolete local key file is present.
+- Prove excluded external keys remain excluded; restore requires the separately managed original key.
+- Reject damaged or incomplete bundles and non-empty targets before modifying target content.
+- Verify legacy bundles without optional configuration remain readable.
+- Record archive verification, database usability and live recovery exercise as different evidence levels.
+
+## 4. Database migration contract
+
+Replace implicit production schema guessing with an explicit schema version and an ordered migration registry.
+A migration records a stable ID, source/target version and completion only after its transaction commits.
+The existing unversioned EAM schema needs an inspected baseline transition, not an assumed version number.
+
+- Fresh installation creates the current supported schema through the same registry.
+- A known prior schema upgrades only after a verified recoverable snapshot and exclusive migration ownership.
+- A newer unknown schema is rejected before application writes or worker startup.
+- Failed migration rolls back its transaction and does not advance the recorded version.
+- Non-transactional steps require an explicit recovery procedure; no silent retry of a partially applied step.
+- Downgrade means restoring the matching backup and application version, not guessing reverse ALTER statements.
+- Keep schema version separate from product version and shared protocol identity.
+
+Acceptance covers fresh creation, inspected legacy schemas, repeat startup, interrupted migration and unsupported versions.
+All development tests use disposable encrypted databases. Existing project/VM databases are not migration fixtures.
+
+## 5. Durable alert delivery contract
+
+### 5.1 Data and transaction boundaries
+
+Introduce a server-side notification outbox after explicit migrations are available.
+Proposed fields: event ID, category, redacted payload, destination revision, status, attempt count,
+next-attempt time, lease expiry, creation/expiry times and a sanitised last-error code.
+Persist destination references, not notification-channel secrets or arbitrary credential-bearing URLs.
+
+Where a business event is written in a database transaction, insert its outbox row in that same transaction.
+Non-database sources need an explicit enqueue boundary and a documented residual loss window.
+Do not describe a best-effort callback after commit as atomic delivery.
+
+### 5.2 Worker and delivery semantics
+
+`pending → leased → delivered`; retryable failures return to `pending` with a bounded schedule.
+Exhausted/permanent failures become `failed`; expired events become `expired`.
+A crashed worker's expired lease becomes eligible again. Shutdown stops leasing and finishes or releases in-flight work.
+
+- Delivery is at-least-once where retry remains possible, not exactly-once.
+- Stable event IDs deduplicate enqueueing; a provider may still receive a duplicate after an ambiguous response.
+- Timeouts, retry limits, backoff, lease duration and retention are centrally defined, not copied across workers/tests.
+- Respect bounded provider retry guidance; avoid hot loops and unlimited threads or queue growth.
+- Disablement pauses delivery. Destination/channel rotation must not redirect old messages silently.
+- Proposed rotation rule: cancel pending old-destination messages and audit the change; confirm before implementation.
+- Record provider acceptance separately from human acknowledgement; an HTTP success is not proof of reading.
+- A delivery failure must not recursively generate an unlimited stream of notifications through the same failed channel.
+
+One-time authentication/confirmation codes are a separate expiry-sensitive flow.
+Do not put them into the general delayed alert queue or accidentally send stale codes after an outage.
+
+### 5.3 Acceptance
+
+Mock provider success, timeout, rate limits, permanent errors and recovery after process restart.
+Test transaction rollback, lease recovery, duplicate enqueueing, expiry, disablement and destination rotation.
+No tests contact a public notification service. Logs/status must exclude channels, tokens, keys and sensitive device data.
+
+## 6. Health, capacity and privacy
+
+Health distinguishes liveness from readiness and from degraded external dependencies.
+Recommended signals: database accessibility/schema version, backup age/verification status,
+outbox backlog/oldest age/failures, disk headroom and worker heartbeat.
+Expose only minimal unauthenticated health information; detailed status is access-controlled and audited where appropriate.
+
+Capacity tests use synthetic records and mocked transports, with fixed seeds and the tested revision recorded.
+Do not convert an encrypted-database microbenchmark into a fleet latency guarantee.
+Agree workloads and numerical targets before accepting results; do not introduce guessed production defaults.
+
+Keep recovery keys and audit records out of routine housekeeping. Retention changes must name the affected category.
+Do not turn on new deletion schedules or unencrypted exports by default.
+Audit evidence should include actor, purpose, time, target and result without copying secrets into details.
+Asset owners, departments, groups and extended lifecycle workflows remain optional requirements, not silently added scope.
+
+## 7. Release and acceptance
+
+- Keep runtime parameters in existing configuration sources; generate genuinely shared cross-language definitions.
+- Resolve current duplicated version declarations before adding release automation; do not introduce a third default.
+- Record change summary, migration/recovery instructions, test revision and artifact checksums for each release candidate.
+- A manual pilot/health review precedes broader adoption. This iteration adds no automatic agent rollout scheduler.
+- CI must test generated-file consistency, unit tests, static checks, supported builds and packaging configuration.
+- Authenticode, MSI installation and physical TPM/Secure Boot acceptance require dedicated authorised environments.
+- Test certificates and historical VM results do not satisfy production signing or current Windows acceptance.
+- Do not deploy, publish a release, push to endpoints or modify live databases merely because CI is green.
+
+## 8. Development sequence and stop conditions
+
+| Batch | Dependency | Deliverable |
+| --- | --- | --- |
+| D1 | Approved production target | This specification and corrected cross-references |
+| B1 | D1 | Backup inventory, KEK precedence and restore preflight with synthetic-data regression tests |
+| B2 | B1 | Coordinated live-backup consistency and offline recovery validation design/implementation |
+| M1 | Verified backup/recovery baseline | Versioned schema and migration failure handling |
+| N1 | M1 and delivery policy confirmation | Durable notification outbox |
+| O1 | B2, M1, N1 and agreed service targets | Health/retention/acceptance documentation and tests |
+
+Each batch is independently reviewed and verified. Do not call later rows implemented because their design is written.
+UI work first offers an optional UX review; delegation is not implied by automatic development.
+Stop on a failing acceptance test, an unresolved product decision, unexpected local changes or missing authorisation.
+Commit/push and remote CI need explicit authorisation; production release and real-device tests are separate gates.

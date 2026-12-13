@@ -51,20 +51,24 @@ The agent is tamper-protected: a local admin cannot stop or delete it. To remove
 
 ## 4. Deploy checklist (admin)
 
+This checklist includes historical prototype choices, not blanket production approval.
+See [production release gates](PRODUCTION-READINESS.md#2-decisions-and-production-gates).
+Public broker and unsigned-package exceptions require an explicit production decision.
+Silent installation is not a publisher-trust or integrity check.
+
 **Server (office machine, Docker):**
 - [ ] `cp .env.example .env`; set `EAM_ADMIN_PASSWORD`, `EAM_LAN_BIND=<server LAN IP>`, `TZ`.
 - [ ] `mkdir -p data backups && docker compose up -d --build`. Admin UI on `<LAN IP>:8080` — **never
       port-forward it**.
 - [ ] **Back up now and keep it safe:** set `EAM_BACKUP_PASSPHRASE` (long) and `EAM_BACKUP_DIR=/backups`
-      on a volume you copy off-site; keep the passphrase *with* that copy. Settings → Backups → *Back
+      on a volume you copy off-site; keep the passphrase **separately**, with independent access controls. Settings → Backups → *Back
       up now* once to confirm. Losing `data/` = losing every recovery key and the whole fleet.
 - [ ] **File endpoint** (for push / agent updates / rescue-to-server): forward a public port on the
       router to `8443`; Settings → *Public file endpoint* → set the public port (and DDNS name).
       The console warns if you are behind CGNAT. (Rescue to file.kiwi needs no port.)
 - [ ] **Broker:** leave it on the **public broker** (the default — nothing to run or forward). Every
       message is end-to-end encrypted and signed and topics are rotating opaque tags, so the broker only
-      ever sees ciphertext; no device data leaks. (The only thing it *could* observe is the timing and
-      volume of traffic per tag.) *If you ever run your own, you can switch to the private EMQX
+      sees encrypted payloads, but can still observe tag timing, traffic volume and client IP addresses. *If you ever run your own, you can switch to the private EMQX
       (`docker compose --profile private-broker`, see README) and forward `8883` — not required.*
 - [ ] Set the **policy** (Settings): heartbeat, inventory interval, offline auto-lock days,
       silent-after days; optionally *Windows Location* and *require a one-time code for wipes*.
@@ -151,15 +155,18 @@ docker compose exec eam-server python -m eam_server create-token --label office 
 
 ## 4. 部署清单（管理员）
 
+本清单包含历史试点选项，不代表已获生产批准；参见[生产放行门禁](PRODUCTION-READINESS.md)。
+公共 broker 和未签名安装包是否用于生产需明确决策。静默安装不等于发布者可信或完整性校验。
+
 **服务器（办公机，Docker）：**
 - [ ] `cp .env.example .env`；设置 `EAM_ADMIN_PASSWORD`、`EAM_LAN_BIND=<服务器内网 IP>`、`TZ`。
 - [ ] `mkdir -p data backups && docker compose up -d --build`。管理界面在 `<内网 IP>:8080`——**切勿在路由器上转发**。
 - [ ] **立即备份并妥善保存：** 设置较长的 `EAM_BACKUP_PASSPHRASE` 和 `EAM_BACKUP_DIR=/backups`（指向会复制到异地
-      的卷），口令与该副本一起保管。设置 → 备份 → 「立即备份」确认一次。丢失 `data/` = 丢失所有恢复密钥和整个设备群。
+      的卷），口令与副本分开保管并独立控制访问。设置 → 备份 → 「立即备份」确认一次。丢失 `data/` = 丢失所有恢复密钥和整个设备群。
 - [ ] **文件端点**（推送 / 代理更新 / 抢救到服务器）：在路由器上把公网端口转发到 `8443`；设置 →「公网文件端点」
       填写公网端口（和 DDNS）。若处于运营商级 NAT（CGNAT）控制台会提示。（抢救到 file.kiwi 无需端口。）
 - [ ] **Broker：** 保持使用**公共 broker**（默认——无需自建或转发）。所有消息都经过端到端加密与签名，主题为轮换
-      的不透明标签，broker 只能看到密文，不会泄露设备数据。（它唯一可观察的是每个标签的流量时间与大小。）
+      的不透明标签；broker 无法直接读取加密载荷，但仍可观察标签时序、流量大小和客户端 IP。
       *若将来你自建 broker，可切换到私有 EMQX（`docker compose --profile private-broker`，见 README）并转发
       `8883`——非必需。*
 - [ ] 设置**策略**：心跳、清单间隔、离线自动锁定天数、失联天数；可选「Windows 定位」和「擦除需要一次性验证码」。

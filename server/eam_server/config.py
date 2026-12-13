@@ -15,6 +15,8 @@ from urllib.parse import urlparse
 
 from .protocol import Identity, b64d, b64e
 
+NOTIFY_CONFIG_FILENAME = "notify.json"
+
 
 @dataclass
 class Settings:
@@ -45,7 +47,7 @@ class Settings:
     broker_hook_secret: str = field(default_factory=lambda: os.environ.get("EAM_BROKER_HOOK_SECRET", ""))
     agent_broker_auth: str = field(default_factory=lambda: os.environ.get("EAM_AGENT_BROKER_AUTH", ""))  # "eam-hmac"
     # Scheduled encrypted backups (needs EAM_BACKUP_PASSPHRASE). Point EAM_BACKUP_DIR at a volume you
-    # copy off-site; the backup holds the KEK + recovery keys, so keep the passphrase with that copy.
+    # copy off-site; keep the passphrase separately with independently controlled access.
     backup_dir: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_DIR", ""))
     backup_passphrase: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PASSPHRASE", ""))
     backup_interval_h: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_INTERVAL_H", "0")))  # 0 = off
@@ -67,6 +69,10 @@ class Settings:
     @property
     def blob_dir(self) -> Path:
         return self.data_dir / "blobs"
+
+    @property
+    def notify_path(self) -> Path:
+        return self.data_dir / NOTIFY_CONFIG_FILENAME
 
     @property
     def endpoint_cert_path(self) -> Path:
@@ -139,9 +145,17 @@ def init_keys(settings: Settings) -> bool:
     return created
 
 
+def read_kek_source(settings: Settings) -> tuple[str, bool]:
+    """Return encoded KEK and whether it is external; shared by runtime and backups."""
+    external = os.environ.get("EAM_KEK")
+    if external:
+        return external.strip(), True
+    return settings.kek_path.read_text().strip(), False
+
+
 def load_keys(settings: Settings) -> ServerKeys:
     doc = json.loads(settings.keys_path.read_text())
-    kek_b64 = os.environ.get("EAM_KEK") or settings.kek_path.read_text().strip()
+    kek_b64, _ = read_kek_source(settings)
     kek = b64d(kek_b64)
     if len(kek) != 32:
         raise ValueError("KEK must be 32 bytes (base64)")

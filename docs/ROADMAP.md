@@ -124,7 +124,20 @@ Keys, backup, broker, location
 - [x] Windows Location behind `policy.location_windows` (System.Device.Location as SYSTEM; the reason is reported
       when there is no fix — in the VM: device consent "Deny")
 - [x] Small schema migration helper (new columns on existing tables)
-## Phase 5 — Operations (in progress)
+## Production-readiness follow-up (current)
+
+Design and acceptance contracts: [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md).
+The production target is approved; this does not mark the following implementation or release gates complete.
+B1 is implemented and locally regression-tested; its release checkbox remains open pending exact-commit CI and publication.
+
+- [ ] Backup configuration coverage, active-key source consistency and shared restore preflight (B1)
+- [ ] Coordinated live-backup consistency and offline recovery validation (B2)
+- [ ] Explicit schema versions, ordered migrations and failure recovery (M1)
+- [ ] Durable alert outbox, bounded retries and delivery status (N1)
+- [ ] Health, retention, capacity targets and reproducible release evidence (O1)
+- [ ] Production broker/authentication/signing decisions and fresh Windows acceptance
+
+## Phase 5 — Operations (historical implementation status)
 - [x] Alerts: unique secret channel id + push (ntfy-compatible) for lost-online / tamper / self-lock /
       agent-removed / wipe-done; off by default, on-prem capable (`notify.py`, Settings → Alerts)
 - [x] Agent runs silently: SYSTEM service in session 0, every child process spawned with no window

@@ -1,6 +1,9 @@
 # EAM — System Design
 
-Status: v0.4 (2026-11-20) · Scope: Windows 10/11 endpoints, < 500 devices
+Implementation baseline: v0.4 · Scope: Windows 10/11 endpoints, < 500 devices
+
+Production reliability contracts and release gates: [Production readiness](PRODUCTION-READINESS.md).
+That specification distinguishes implemented behavior, planned work and decisions still required before production.
 
 ## 1. Goals
 
@@ -49,7 +52,7 @@ need the port-forwarded HTTPS endpoint, because file.kiwi rejects executable fil
 |-----------|------|----------------|
 | `agent/` | Go 1.26, `golang.org/x/sys/windows`, `eclipse/paho.golang` (MQTT 5), WMI via `yusufpapurcu/wmi` | service lifecycle, enrollment, inventory, escrow, command execution, offline auto-lock |
 | `server/` | Python 3.13, FastAPI, Jinja2 + htmx, SQLModel on SQLCipher (encrypted SQLite), aiomqtt, PyNaCl, cryptography | device registry, command queue, key escrow vault, web UI, roles, audit, i18n |
-| Broker | broker.emqx.io (prototype) → self-hosted EMQX later | message transport only |
+| Broker | public broker (prototype) or supported private EMQX (§3.6) | message transport only |
 | file.kiwi | external | rescue uploads (AES-256 password zip, link + password returned over E2E MQTT) |
 
 ### 2.2 Why this split
@@ -78,7 +81,7 @@ need the port-forwarded HTTPS endpoint, because file.kiwi rejects executable fil
 
 ### 3.2 Residual risks (accepted for the prototype — revisit before production)
 1. **Public broker metadata**: device identities are hidden (rotating tags), but observers still see per-day tags, timing, size buckets and client IP addresses. Content is safe.
-2. **Public broker DoS**: anyone can flood our topics or connect with our client ids to kick us off. Move to a private EMQX with mTLS + ACLs for production (planned phase 4, no protocol change needed).
+2. **Public broker DoS**: anyone can flood our topics or connect with our client ids to kick us off. Private EMQX with HMAC authentication + ACLs is already available (§3.6); production selection remains a release gate.
 3. **No 2FA** (by decision): a phished admin password can wipe the fleet. Mitigated by LAN-only UI and audit log. Strongly recommend adding TOTP before production.
 4. **Server compromise = fleet compromise**: the server signing key can issue any command. Back up `data/` offline; consider an offline "dangerous-action" key later.
 5. **Losing the server keys = losing the fleet**: agents trust exactly one server key generation. **Back up the
@@ -332,10 +335,16 @@ identity. Self-host ntfy to keep everything on-premises.
 ### 8.2 Scheduled backups (phase 5)
 
 `EAM_BACKUP_DIR` + `EAM_BACKUP_PASSPHRASE` + `EAM_BACKUP_INTERVAL_H` (0 = manual) run an encrypted
-backup (§ backup.py: Argon2id + AES-256-GCM) of the whole data directory on a timer and keep the
+recovery bundle (§ backup.py: Argon2id + AES-256-GCM) on a timer and keep the
 newest `EAM_BACKUP_KEEP`. Settings → Backups shows the schedule and recent files and has a *Back up
 now* button; a failed scheduled backup raises an alert. Point the folder at an off-site/cloud volume
-and keep the passphrase with that copy — the backup holds the KEK and the escrowed recovery keys.
+and keep the passphrase separately with independently controlled access — the backup can hold the KEK and recovery keys.
+
+The bundle includes the database, identities, active KEK (subject to `--no-kek`), complete blob files,
+and optional endpoint TLS files and `notify.json`. Environment-provided KEKs take precedence over local files,
+as at runtime. External deployment/broker configuration is managed separately, not silently included.
+Verification and restoration share archive preflight; restoration refuses non-empty targets by default.
+See the production-readiness contract for the distinction between archive verification and usable recovery.
 
 The database inside the `.eamb` is a consistent snapshot of `eam.db`, still SQLCipher-encrypted. For
 *inspection/reporting* (not recovery) a plain, openable SQLite copy can be produced with

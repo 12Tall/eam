@@ -36,7 +36,7 @@ def new_channel() -> str:
 
 
 def _path(settings: Settings):
-    return settings.data_dir / "notify.json"
+    return settings.notify_path
 
 
 def load(settings: Settings) -> dict[str, Any]:

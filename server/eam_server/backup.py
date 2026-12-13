@@ -4,9 +4,10 @@
     python -m eam_server restore --in eam-backup.eamb [--force]
     python -m eam_server backup  --verify eam-backup.eamb
 
-A backup contains everything needed to take over the fleet: keys.json (server signing/box keys),
-the KEK (unless it comes from EAM_KEK and --include-kek is not given), a consistent online copy
-of eam.db (still SQLCipher-encrypted), blobs/ and the endpoint certificate. The archive is
+An encrypted recovery bundle contains server data: keys.json (server signing/box keys),
+the KEK (unless it comes from EAM_KEK and --no-kek is given), a consistent online copy
+of eam.db (still SQLCipher-encrypted), blobs/, optional notification configuration and endpoint TLS files.
+Deployment environment and broker configuration are managed separately. The archive is
 therefore encrypted with a passphrase:
 
     file   = MAGIC(8) || salt(16) || argon2id(t, m, p as 3 × be32) || prefix(8) || records
@@ -30,13 +31,18 @@ from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import identity
-from .config import Settings
+from .config import NOTIFY_CONFIG_FILENAME, Settings, read_kek_source
 
 MAGIC = b"EAMBAK1\x00"
 CHUNK = 1 << 20
 TAG = 16
 ARGON = (3, 64 * 1024, 4)  # time cost, memory KiB, parallelism
 MIN_PASSPHRASE = 12
+MANIFEST_VERSION = 1
+MANIFEST_NAME = "manifest.json"
+REQUIRED_FILES = ("keys.json", "eam.db")
+OPTIONAL_CONFIG_FILES = ("endpoint.crt", "endpoint.key", NOTIFY_CONFIG_FILENAME)
+ARCHIVE_ROOT_FILES = (*REQUIRED_FILES, "kek.key", *OPTIONAL_CONFIG_FILES)
 
 
 class BackupError(Exception):
@@ -72,23 +78,22 @@ def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, includ
     with tempfile.TemporaryDirectory(prefix="eam-backup-") as tmp:
         snap = Path(tmp) / "eam.db"
         counts = _db_snapshot(settings, db_key, snap)
-        manifest = {"format": 1, "created_at": datetime.now(UTC).isoformat(), "tables": counts, "files": []}
+        manifest = {"format": MANIFEST_VERSION, "created_at": datetime.now(UTC).isoformat(), "tables": counts, "files": []}
         buf = tempfile.TemporaryFile()
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             def add(path: Path, arcname: str) -> None:
                 tar.add(str(path), arcname=arcname, recursive=False)
                 manifest["files"].append(arcname)
             add(data / "keys.json", "keys.json")
-            if settings.kek_path.exists():
-                add(settings.kek_path, "kek.key")
-            elif include_kek and os.environ.get("EAM_KEK"):
+            kek_b64, external_kek = read_kek_source(settings)
+            if not external_kek or include_kek:
                 info = tarfile.TarInfo("kek.key")
-                raw = (os.environ["EAM_KEK"].strip() + "\n").encode()
+                raw = (kek_b64 + "\n").encode()
                 info.size, info.mode, info.mtime = len(raw), 0o600, int(time.time())
                 tar.addfile(info, io.BytesIO(raw))
                 manifest["files"].append("kek.key")
             add(snap, "eam.db")
-            for name in ("endpoint.crt", "endpoint.key"):
+            for name in OPTIONAL_CONFIG_FILES:
                 if (data / name).exists():
                     add(data / name, name)
             if settings.blob_dir.exists():
@@ -96,7 +101,7 @@ def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, includ
                     if b.is_file() and not b.name.endswith(".part"):
                         add(b, f"blobs/{b.name}")
             mraw = json.dumps(manifest, indent=2).encode()
-            info = tarfile.TarInfo("manifest.json")
+            info = tarfile.TarInfo(MANIFEST_NAME)
             info.size, info.mode, info.mtime = len(mraw), 0o600, int(time.time())
             tar.addfile(info, io.BytesIO(mraw))
         buf.seek(0)
@@ -118,7 +123,7 @@ def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, includ
         buf.close()
         os.replace(tmp_out, out)
     if "kek.key" not in manifest["files"]:
-        manifest["warning"] = "KEK not included (EAM_KEK is set): keep it with the backup separately"
+        manifest["warning"] = "KEK not included: preserve the original KEK separately before restoring"
     return manifest
 
 
@@ -213,40 +218,65 @@ def _records(path: Path, passphrase: str) -> Iterator[bytes]:
 
 def _open_tar(path: Path, passphrase: str) -> tuple[tarfile.TarFile, tempfile.SpooledTemporaryFile]:
     buf = tempfile.SpooledTemporaryFile(max_size=64 << 20)
-    for chunk in _records(path, passphrase):
-        buf.write(chunk)
-    buf.seek(0)
-    return tarfile.open(fileobj=buf, mode="r:gz"), buf
+    try:
+        for chunk in _records(path, passphrase):
+            buf.write(chunk)
+        buf.seek(0)
+        return tarfile.open(fileobj=buf, mode="r:gz"), buf
+    except Exception:
+        buf.close()
+        raise
+
+
+def _manifest(tar: tarfile.TarFile) -> dict:
+    """Shared, non-writing archive preflight for verification and restoration."""
+    members = tar.getmembers()
+    names = {m.name for m in members}
+    if len(names) != len(members) or MANIFEST_NAME not in names:
+        raise BackupError("invalid backup inventory")
+    for member in members:
+        name = member.name
+        allowed = (name in (*ARCHIVE_ROOT_FILES, MANIFEST_NAME)
+                   or (name.startswith("blobs/") and bool(name[6:])
+                       and "/" not in name[6:] and ".." not in name))
+        if not member.isfile() or not allowed:
+            raise BackupError("unexpected entry in backup")
+    try:
+        manifest = json.loads(tar.extractfile(MANIFEST_NAME).read())
+    except (ValueError, UnicodeError) as e:
+        raise BackupError("invalid backup manifest") from e
+    if (not isinstance(manifest, dict) or type(manifest.get("format")) is not int
+            or manifest["format"] != MANIFEST_VERSION or not isinstance(manifest.get("created_at"), str)
+            or not isinstance(manifest.get("tables"), dict)):
+        raise BackupError("unsupported or invalid backup manifest")
+    files = manifest.get("files")
+    if (not isinstance(files, list) or not all(isinstance(name, str) for name in files)
+            or len(files) != len(set(files))):
+        raise BackupError("invalid backup file list")
+    if not set(REQUIRED_FILES) <= set(files) or set(files) != names - {MANIFEST_NAME}:
+        raise BackupError("backup incomplete or inventory mismatch")
+    return manifest
 
 
 def verify(path: Path, passphrase: str) -> dict:
     tar, buf = _open_tar(path, passphrase)
     with tar, buf:
-        manifest = json.loads(tar.extractfile("manifest.json").read())
-        names = set(tar.getnames())
-    missing = [f for f in manifest["files"] if f not in names]
-    if missing:
-        raise BackupError(f"backup incomplete: {missing}")
-    return manifest
+        return _manifest(tar)
 
 
 def restore(settings: Settings, path: Path, passphrase: str, force: bool = False) -> dict:
     data = settings.data_dir
-    if (data / "keys.json").exists() and not force:
-        raise BackupError(f"{data} already contains keys.json (use --force to overwrite; stop the server first)")
+    if data.exists() and not force and (not data.is_dir() or any(data.iterdir())):
+        raise BackupError("restore target already contains data; use an empty directory (stop the server first)")
     tar, buf = _open_tar(path, passphrase)
     with tar, buf:
-        manifest = json.loads(tar.extractfile("manifest.json").read())
+        manifest = _manifest(tar)
         data.mkdir(parents=True, exist_ok=True)
         (data / "blobs").mkdir(exist_ok=True)
         for member in tar.getmembers():
             name = member.name
-            if name == "manifest.json":
+            if name == MANIFEST_NAME:
                 continue
-            # only the expected flat layout is accepted (no absolute paths, no "..", no links)
-            if not member.isfile() or not (name in ("keys.json", "kek.key", "eam.db", "endpoint.crt", "endpoint.key")
-                                           or (name.startswith("blobs/") and "/" not in name[6:] and ".." not in name)):
-                raise BackupError(f"unexpected entry in backup: {name!r}")
             target = data / name
             tmp = target.with_name(target.name + ".restore")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
