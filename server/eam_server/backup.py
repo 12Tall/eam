@@ -21,6 +21,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import struct
 import tarfile
 import tempfile
@@ -34,7 +35,8 @@ from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import identity
-from .config import NOTIFY_CONFIG_FILENAME, Settings, load_keys, read_kek_source
+from .config import NOTIFY_CONFIG_FILENAME, Settings, load_keys, read_kek_source, validate_snapshot_timeout
+from .maintenance import LOCK_FILENAME, SnapshotTimeout, capture, remaining
 
 MAGIC = b"EAMBAK1\x00"
 CHUNK = 1 << 20
@@ -46,6 +48,8 @@ MANIFEST_NAME = "manifest.json"
 REQUIRED_FILES = ("keys.json", "eam.db")
 OPTIONAL_CONFIG_FILES = ("endpoint.crt", "endpoint.key", NOTIFY_CONFIG_FILENAME)
 ARCHIVE_ROOT_FILES = (*REQUIRED_FILES, "kek.key", *OPTIONAL_CONFIG_FILES)
+SNAPSHOT_COPY_PAGES = 128
+SNAPSHOT_STAGE_PREFIX = ".eam-snapshot-"
 
 
 class BackupError(Exception):
@@ -66,70 +70,155 @@ def _table_counts(conn) -> dict[str, int]:
             for name in tables}
 
 
-def _db_snapshot(settings: Settings, db_key: bytes, dest: Path) -> dict[str, int]:
+def _db_snapshot(settings: Settings, db_key: bytes, dest: Path, deadline: float | None = None) -> dict[str, int]:
     """Online, consistent copy of the SQLCipher database (same key), plus row counts for checking."""
     from .db import _connect
-    src = _connect(settings.db_path, db_key)
-    dst = _connect(dest, db_key)
-    try:
-        src.backup(dst)
+    with closing(_connect(settings.db_path, db_key, readonly=True)) as src, closing(_connect(dest, db_key)) as dst:
+        def progress(*_):
+            if deadline is not None:
+                remaining(deadline)
+        src.backup(dst, pages=SNAPSHOT_COPY_PAGES, progress=progress)
         return _table_counts(dst)
-    finally:
-        dst.close()
-        src.close()
+
+
+def _allowed_archive_name(name: str) -> bool:
+    return (name in (*ARCHIVE_ROOT_FILES, MANIFEST_NAME)
+            or (name.startswith("blobs/") and bool(name[6:])
+                and "/" not in name[6:] and ".." not in name))
+
+
+def _capture(settings: Settings, db_key: bytes, stage: Path, include_kek: bool, deadline: float) -> tuple[dict, str]:
+    """Freeze cooperating file writers first, then SQL writers. No compression here."""
+    from .db import _connect
+    with capture(settings.data_dir, deadline), closing(_connect(settings.db_path, db_key)) as gate:
+        gate.execute(f"PRAGMA busy_timeout={max(1, int(remaining(deadline) * 1000))}")
+        try:
+            gate.execute("BEGIN IMMEDIATE")
+            remaining(deadline)
+            snap = stage / "eam.db"
+            counts = _db_snapshot(settings, db_key, snap, deadline)
+            remaining(deadline)
+            manifest = {"format": MANIFEST_VERSION, "created_at": datetime.now(UTC).isoformat(),
+                        "snapshot_mode": "coordinated-v1", "tables": counts, "files": ["eam.db"]}
+            for name in ("keys.json", *OPTIONAL_CONFIG_FILES):
+                source = settings.data_dir / name
+                if not source.exists() and name in OPTIONAL_CONFIG_FILES:
+                    continue
+                if not source.is_file() or source.is_symlink():
+                    raise BackupError("snapshot requires regular configuration files")
+                shutil.copyfile(source, stage / name)
+                os.chmod(stage / name, 0o600)
+                manifest["files"].append(name)
+                remaining(deadline)
+            kek_b64, external_kek = read_kek_source(settings)
+            if not external_kek or include_kek:
+                (stage / "kek.key").write_text(kek_b64 + "\n")
+                os.chmod(stage / "kek.key", 0o600)
+                manifest["files"].append("kek.key")
+            (stage / "blobs").mkdir(mode=0o700)
+            with closing(_connect(snap, db_key, readonly=True)) as frozen:
+                for (blob_id,) in frozen.execute("SELECT id FROM blob WHERE deleted_at IS NULL ORDER BY id"):
+                    name = f"blobs/{blob_id}"
+                    if not isinstance(blob_id, str) or not _allowed_archive_name(name):
+                        raise BackupError("snapshot contains an unsupported blob identifier")
+                    source = settings.blob_dir / blob_id
+                    if not source.is_file() or source.is_symlink():
+                        raise BackupError("snapshot is missing an active blob")
+                    # Published blob inodes are immutable. Linking is independent of file size
+                    # and survives later unlink/replacement. No slow copy fallback on EXDEV.
+                    os.link(source, stage / name, follow_symlinks=False)
+                    manifest["files"].append(name)
+                    remaining(deadline)
+            remaining(deadline)
+            return manifest, kek_b64
+        except Exception as e:
+            if time.monotonic() >= deadline:
+                raise SnapshotTimeout("snapshot capture timed out") from e
+            raise
+        finally:
+            gate.rollback()
+
+
+def _pack(stage: Path, manifest: dict, buf) -> None:
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name in manifest["files"]:
+            info = tar.gettarinfo(str(stage / name), arcname=name)
+            # A staged blob is a hard link on disk, but each tar entry is self-contained.
+            info.type, info.linkname = tarfile.REGTYPE, ""
+            with open(stage / name, "rb") as source:
+                tar.addfile(info, source)
+        raw = json.dumps(manifest, indent=2).encode()
+        info = tarfile.TarInfo(MANIFEST_NAME)
+        info.size, info.mode = len(raw), 0o600
+        tar.addfile(info, io.BytesIO(raw))
+    buf.seek(0)
+
+
+def _encrypt(buf, fileobj, passphrase: str) -> None:
+    salt, prefix = os.urandom(16), os.urandom(8)
+    aead = AESGCM(_derive(passphrase, salt, *ARGON))
+    fileobj.write(MAGIC + salt + struct.pack(">III", *ARGON) + prefix)
+    i, chunk = 0, buf.read(CHUNK)
+    while True:
+        nxt = buf.read(CHUNK)
+        final = not nxt
+        fileobj.write(aead.encrypt(prefix + struct.pack(">I", i), chunk, _aad(i, final)))
+        if final:
+            return
+        i, chunk = i + 1, nxt
+
+
+def _validate_output(settings: Settings, out: Path) -> Path:
+    out = Path(out)
+    target = out.resolve()
+    protected = {(settings.data_dir / name).resolve() for name in (*ARCHIVE_ROOT_FILES, LOCK_FILENAME)}
+    protected.update(Path(str(settings.db_path) + suffix).resolve() for suffix in ("-wal", "-shm"))
+    protected.add(settings.db_path.with_suffix(".enc.tmp").resolve())
+    if target in protected or target.is_relative_to(settings.blob_dir.resolve()):
+        raise BackupError("output must not replace managed database, configuration or blob files")
+    return out
 
 
 def create(settings: Settings, db_key: bytes, out: Path, passphrase: str, include_kek: bool = True) -> dict:
+    out = _validate_output(settings, out)
     if len(passphrase) < MIN_PASSPHRASE:
         raise BackupError(f"passphrase must have at least {MIN_PASSPHRASE} characters")
-    data = settings.data_dir
-    with tempfile.TemporaryDirectory(prefix="eam-backup-") as tmp:
-        snap = Path(tmp) / "eam.db"
-        counts = _db_snapshot(settings, db_key, snap)
-        manifest = {"format": MANIFEST_VERSION, "created_at": datetime.now(UTC).isoformat(), "tables": counts, "files": []}
-        buf = tempfile.TemporaryFile()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            def add(path: Path, arcname: str) -> None:
-                tar.add(str(path), arcname=arcname, recursive=False)
-                manifest["files"].append(arcname)
-            add(data / "keys.json", "keys.json")
-            kek_b64, external_kek = read_kek_source(settings)
-            if not external_kek or include_kek:
-                info = tarfile.TarInfo("kek.key")
-                raw = (kek_b64 + "\n").encode()
-                info.size, info.mode, info.mtime = len(raw), 0o600, int(time.time())
-                tar.addfile(info, io.BytesIO(raw))
-                manifest["files"].append("kek.key")
-            add(snap, "eam.db")
-            for name in OPTIONAL_CONFIG_FILES:
-                if (data / name).exists():
-                    add(data / name, name)
-            if settings.blob_dir.exists():
-                for b in sorted(settings.blob_dir.iterdir()):
-                    if b.is_file() and not b.name.endswith(".part"):
-                        add(b, f"blobs/{b.name}")
-            mraw = json.dumps(manifest, indent=2).encode()
-            info = tarfile.TarInfo(MANIFEST_NAME)
-            info.size, info.mode, info.mtime = len(mraw), 0o600, int(time.time())
-            tar.addfile(info, io.BytesIO(mraw))
-        buf.seek(0)
-        salt, prefix = os.urandom(16), os.urandom(8)
-        aead = AESGCM(_derive(passphrase, salt, *ARGON))
-        out = Path(out)
-        tmp_out = out.with_name(out.name + ".part")
-        fd = os.open(tmp_out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(MAGIC + salt + struct.pack(">III", *ARGON) + prefix)
-            i, chunk = 0, buf.read(CHUNK)
-            while True:
-                nxt = buf.read(CHUNK)
-                final = not nxt
-                f.write(aead.encrypt(prefix + struct.pack(">I", i), chunk, _aad(i, final)))
-                if final:
-                    break
-                i, chunk = i + 1, nxt
-        buf.close()
-        os.replace(tmp_out, out)
+    try:
+        timeout = validate_snapshot_timeout(settings.backup_snapshot_timeout_s)
+    except (ValueError, TypeError) as e:
+        raise BackupError("snapshot timeout must be finite and positive") from e
+    if not settings.db_path.is_file():
+        raise BackupError("snapshot requires an existing database")
+    candidate = None
+    try:
+        deadline = time.monotonic() + timeout
+        # Same filesystem as data/blobs: capture pins immutable inodes, not bulk copies.
+        with tempfile.TemporaryDirectory(prefix=SNAPSHOT_STAGE_PREFIX, dir=settings.data_dir) as tmp:
+            stage = Path(tmp)
+            manifest, captured_kek = _capture(settings, db_key, stage, include_kek, deadline)
+            # Both the file gate and SQLite reservation have been released here.
+            with tempfile.TemporaryFile() as buf:
+                _pack(stage, manifest, buf)
+                out = Path(out)
+                fd, name = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".part", dir=out.parent)
+                candidate = Path(name)
+                with os.fdopen(fd, "wb") as f:
+                    _encrypt(buf, f, passphrase)
+                    f.flush()
+                    os.fsync(f.fileno())
+            check_recovery(candidate, passphrase, external_kek=captured_kek)
+        # Finish staging cleanup before publication; a cleanup error must not replace out.
+        os.replace(candidate, out)
+        candidate = None
+    except SnapshotTimeout as e:
+        raise BackupError("snapshot capture timed out; previous backup retained") from e
+    except BackupError:
+        raise
+    except Exception as e:
+        raise BackupError("snapshot backup failed; previous backup retained") from e
+    finally:
+        if candidate is not None:
+            candidate.unlink(missing_ok=True)
     if "kek.key" not in manifest["files"]:
         manifest["warning"] = "KEK not included: preserve the original KEK separately before restoring"
     return manifest
@@ -155,7 +244,7 @@ def export_plain_db(settings, db_key: bytes, out: Path) -> dict[str, int]:
     KEK-sealed, so not the keys themselves). Restoring the fleet needs the encrypted .eamb instead
     (keys.json + KEK + blobs). Returns row counts per table."""
     from .db import _connect
-    out = Path(out)
+    out = _validate_output(settings, out)
     if "'" in str(out):
         raise BackupError("output path must not contain a single quote")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -180,11 +269,11 @@ def scheduled(settings, db_key: bytes) -> Path:
     If EAM_BACKUP_PLAIN_DB is set, also refresh a plain (unencrypted) SQLite copy there."""
     folder = Path(settings.backup_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / ("eam-backup-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + ".eamb")
+    out = folder / ("eam-backup-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f") + ".eamb")
     create(settings, db_key, out, settings.backup_passphrase)
-    prune(folder, settings.backup_keep)
     if settings.backup_plain_db:
         export_plain_db(settings, db_key, Path(settings.backup_plain_db))
+    prune(folder, settings.backup_keep)
     return out
 
 
@@ -244,9 +333,7 @@ def _manifest(tar: tarfile.TarFile) -> dict:
         raise BackupError("invalid backup inventory")
     for member in members:
         name = member.name
-        allowed = (name in (*ARCHIVE_ROOT_FILES, MANIFEST_NAME)
-                   or (name.startswith("blobs/") and bool(name[6:])
-                       and "/" not in name[6:] and ".." not in name))
+        allowed = _allowed_archive_name(name)
         if not member.isfile() or not allowed:
             raise BackupError("unexpected entry in backup")
     try:
@@ -324,25 +411,32 @@ def check_recovery(path: Path, passphrase: str, *, external_kek: str | None = No
         raise BackupError("offline recovery could not be verified (key, database, schema or stored file)") from e
 
 
+def _require_empty(data: Path, force: bool) -> None:
+    if data.exists() and not force and (not data.is_dir() or any(p.name != LOCK_FILENAME for p in data.iterdir())):
+        raise BackupError("restore target already contains data; use an empty directory (stop the server first)")
+
+
 def restore(settings: Settings, path: Path, passphrase: str, force: bool = False) -> dict:
     data = settings.data_dir
-    if data.exists() and not force and (not data.is_dir() or any(data.iterdir())):
-        raise BackupError("restore target already contains data; use an empty directory (stop the server first)")
+    _require_empty(data, force)
     tar, buf = _open_tar(path, passphrase)
     with tar, buf:
         manifest = _manifest(tar)
-        data.mkdir(parents=True, exist_ok=True)
-        (data / "blobs").mkdir(exist_ok=True)
-        for member in tar.getmembers():
-            name = member.name
-            if name == MANIFEST_NAME:
-                continue
-            target = data / name
-            tmp = target.with_name(target.name + ".restore")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(tar.extractfile(member).read())
-            os.replace(tmp, target)
-        for suffix in ("-wal", "-shm"):
-            Path(str(settings.db_path) + suffix).unlink(missing_ok=True)
+        # Restore is an explicit OFFLINE operation, not a timed live snapshot.
+        # Recheck after admission to avoid two restore processes both seeing an empty target.
+        with capture(data, None):
+            _require_empty(data, force)
+            (data / "blobs").mkdir(exist_ok=True)
+            for member in tar.getmembers():
+                name = member.name
+                if name == MANIFEST_NAME:
+                    continue
+                target = data / name
+                tmp = target.with_name(target.name + ".restore")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(tar.extractfile(member).read())
+                os.replace(tmp, target)
+            for suffix in ("-wal", "-shm"):
+                Path(str(settings.db_path) + suffix).unlink(missing_ok=True)
     return manifest

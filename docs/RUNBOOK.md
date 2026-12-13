@@ -113,6 +113,18 @@ docker compose exec eam-server python -m eam_server rotate-keys
 docker compose exec eam-server python -m eam_server create-token --label office --out /data/agent.json
 ```
 
+### Coordinated backup capture
+
+Use one server instance and cooperating CLI processes on the same Linux/POSIX host and local filesystem.
+The data/blob filesystem must support hard links and `flock`; do not delete `.eam-maintenance.lock` while processes run.
+`EAM_BACKUP_SNAPSHOT_TIMEOUT_S` overrides the default 30-second admission/capture budget (blank uses Settings).
+Writes may wait briefly; read-only queries can continue. Long in-flight writes may make a backup attempt time out.
+Compression, encryption and offline verification run after capture releases writes; only a verified candidate is published.
+On timeout or failure, previous backups remain. Resolve storage/long-write conditions before trying again;
+do not bypass coordination or infer success from a `.part` file. Scratch space is required for capture and verification.
+Crash-left private `.eam-snapshot-*` directories and candidate files require offline inspection/cleanup, not blind deletion
+while backups are running. Restore still requires the server to be stopped; its lease is not permission for live restore.
+
 ### Offline backup check (no service startup)
 
 In the installed server Python environment, run:
@@ -206,7 +218,17 @@ Allow enough private scratch space. Success is not a live recovery drill or proo
       加密擦除。确认恢复界面显示你的丢失提示、托管密钥可用。
 - [ ] 轮换一次服务器密钥（设置 → 服务器身份），确认设备保持在线。
 
-## 5. 离线验证备份（不启动服务）
+## 5. 协调快照与离线验证
+
+协调快照支持同一 Linux/POSIX 主机上的单实例服务器与协作 CLI，要求本地文件系统支持硬链接和 `flock`。
+进程运行时不要删除 `.eam-maintenance.lock`。
+`EAM_BACKUP_SNAPSHOT_TIMEOUT_S` 可覆盖默认 30 秒的等待/捕获预算；留空使用 Settings 中的统一默认值。
+捕获时写入可能短暂等待，只读查询可继续；长事务或上传可使本次备份超时，而不是被强制中断。
+压缩、加密与离线完整验证在释放写入后执行，只有通过验证的候选才替换正式备份；失败保留旧备份。
+需要足够临时空间；崩溃残留的私有 `.eam-snapshot-*` 目录和候选文件应在离线核查后清理，不能在备份运行中盲删。
+恢复仍需先停服务；恢复操作的互斥锁不代表允许在线恢复。
+
+### 离线验证（不启动服务）
 
 在已安装服务器依赖的 Python 环境执行：
 

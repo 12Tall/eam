@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from . import identity
-from .config import Settings
+from .config import Settings, _write_private
 
 log = logging.getLogger("eam.notify")
 DEFAULT_SERVER = "https://ntfy.sh"
@@ -61,7 +61,7 @@ def save(settings: Settings, cfg: dict[str, Any]) -> dict[str, Any]:
         "channel": (str(cfg.get("channel") or "").strip())[:120] or new_channel(),
     }
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    _path(settings).write_text(json.dumps(clean, indent=2))
+    _write_private(_path(settings), json.dumps(clean, indent=2).encode())
     return clean
 
 

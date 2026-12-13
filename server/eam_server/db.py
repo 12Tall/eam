@@ -14,6 +14,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
 from . import models  # noqa: F401  (register tables)
+from .maintenance import mutation
 
 log = logging.getLogger("eam.db")
 _SQLITE_HEADER = b"SQLite format 3\x00"
@@ -61,6 +62,12 @@ def _encrypt_existing(path: Path, key: bytes) -> None:
 
 
 def make_engine(db_path: Path, key: bytes) -> Engine:
+    # Includes first creation and legacy conversion; never race snapshot capture.
+    with mutation(Path(db_path).parent):
+        return _make_engine(db_path, key)
+
+
+def _make_engine(db_path: Path, key: bytes) -> Engine:
     db_path = Path(db_path)
     if _is_plaintext(db_path):
         _encrypt_existing(db_path, key)
@@ -102,7 +109,7 @@ def _add_missing_columns(engine: Engine) -> None:
 
 @contextmanager
 def session_scope(engine: Engine) -> Iterator[Session]:
-    with Session(engine, expire_on_commit=False) as s:
+    with mutation(Path(engine.url.database).parent), Session(engine, expire_on_commit=False) as s:
         try:
             yield s
             s.commit()

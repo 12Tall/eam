@@ -344,7 +344,11 @@ The bundle includes the database, identities, active KEK (subject to `--no-kek`)
 and optional endpoint TLS files and `notify.json`. Environment-provided KEKs take precedence over local files,
 as at runtime. External deployment/broker configuration is managed separately, not silently included.
 Verification and restoration share archive preflight; restoration refuses non-empty targets by default.
-See the production-readiness contract for the distinction between archive verification and usable recovery.
+The coordinated producer briefly reserves writes while copying the database/configuration and pinning active blob files.
+`EAM_BACKUP_SNAPSHOT_TIMEOUT_S` controls the admission/capture budget (default owned by Settings).
+Compression, encryption and offline recovery verification happen after releasing the reservation; only a verified
+candidate replaces a published backup. See [capture scope and storage requirements](PRODUCTION-READINESS.md#35-coordinated-snapshot-capture-b2b).
+Archive verification, offline usability and live recovery acceptance remain separate evidence levels.
 
 The database inside the `.eamb` is a consistent snapshot of `eam.db`, still SQLCipher-encrypted. For
 *inspection/reporting* (not recovery) a plain, openable SQLite copy can be produced with

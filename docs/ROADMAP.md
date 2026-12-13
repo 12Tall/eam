@@ -129,10 +129,11 @@ Keys, backup, broker, location
 Design and acceptance contracts: [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md).
 The production target is approved; this does not mark the following implementation or release gates complete.
 B1 was published in `ba1b774`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49113159332).
-B2 is split into offline verification and coordinated live snapshots; neither implies whole-system recovery acceptance.
+B2a was published in `b181672`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49114330439).
+B2b is implemented locally and awaits exact-commit CI/publication. Neither implies whole-system recovery acceptance.
 
 - [x] Backup configuration coverage, active-key source consistency and shared restore preflight (B1)
-- [ ] Offline recovery verification in a private temporary directory (B2a)
+- [x] Offline recovery verification in a private temporary directory (B2a)
 - [ ] Coordinated live-backup consistency (B2b)
 - [ ] Explicit schema versions, ordered migrations and failure recovery (M1)
 - [ ] Durable alert outbox, bounded retries and delivery status (N1)

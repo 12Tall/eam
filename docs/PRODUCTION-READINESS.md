@@ -76,8 +76,8 @@ Archive verification alone does not prove the KEK is available or the database c
 Per-file replacement is not a whole-directory transaction: an I/O failure may leave a partial target.
 A failed target must remain offline and be discarded or inspected before a fresh empty-directory restore.
 
-Database snapshots do not by themselves make concurrent blobs, identity rotation and configuration changes atomic.
-A coordinated checkpoint/quiescence mechanism is a follow-up gate before claiming a consistent live full-system backup.
+Database snapshots alone do not make concurrent files and configuration consistent.
+The coordinated producer in §3.5 adds a supported capture boundary; arbitrary external writers remain outside it.
 Recovery must not resume pending endpoint commands or send queued alerts during offline verification.
 
 ### 3.3 Acceptance
@@ -108,6 +108,61 @@ The check does not certify application-version compatibility, endpoint TLS usabi
 live snapshot atomicity, startup, connectivity or whole-fleet recovery. These remain separate release gates.
 `--verify` keeps its archive-only meaning; backup modes are mutually exclusive to reject ambiguous invocations.
 
+### 3.5 Coordinated snapshot capture (B2b)
+
+Approved policy: briefly pause state writes, with a configurable 30-second default admission/capture budget.
+`Settings.backup_snapshot_timeout_s` owns the default; `EAM_BACKUP_SNAPSHOT_TIMEOUT_S` overrides it.
+Blank configuration delegates to Settings. Values must be finite and positive.
+
+Supported deployment: one EAM server instance plus cooperating CLI processes on one Linux host,
+using SQLCipher WAL and a local data filesystem with working POSIX `flock` and hard links.
+All processes must run the coordinated version. Multi-host/shared-network data roots and direct file edits are not covered.
+A separate backup destination must support private candidate files and atomic rename; remote backend semantics need acceptance.
+The stable `.eam-maintenance.lock` inode must not be removed while processes using that data directory are active.
+
+Capture order:
+
+1. Wait for admitted file-changing operations to finish, then take the exclusive filesystem admission lease.
+2. Reserve SQLite's writer with `BEGIN IMMEDIATE`; read-only WAL queries can continue.
+3. Copy the database through the online backup API with deadline checkpoints; copy identities/configuration/KEK.
+4. Pin immutable files referenced by active blob rows in that database snapshot using hard links in a private staging directory.
+5. Release both gates before tar compression, KDF/encryption and complete offline recovery verification.
+6. Publish a unique temporary candidate by atomic rename only after verification succeeds; then apply retention.
+
+The format-1 manifest adds `snapshot_mode: coordinated-v1`. Older archives remain readable but do not gain that guarantee.
+Orphans, partial uploads and soft-deleted blob files are not copied. Existing active blobs must be present and verifiable.
+No slow cross-filesystem copying fallback is allowed: unsupported hard links cause this attempt to fail safely.
+Output artifacts must not overwrite managed database, configuration, coordination or blob files.
+
+| Mutation path | Coordination |
+| --- | --- |
+| HTTP state changes and uploads | Async shared admission; waiting does not block the event loop |
+| Backup HTTP entry | Exempt from shared admission; post-backup audit runs in a worker thread |
+| MQTT database transactions | Shared admission in the existing threaded session scope |
+| Blob registration and housekeeping | Lease remains until SQL transaction commit/rollback/close |
+| Key/TLS creation and rotation | Shared admission around the multi-file operation |
+| Notification configuration | Atomic private-file replacement under shared admission |
+| CLI state operations | Shared admission through bootstrap and write/audit completion; serving/capture are scoped separately |
+| SQL-only writes | SQLite reservation prevents commits crossing the captured database boundary |
+| Explicit restore | Exclusive admission, empty-target recheck; still requires the server to be stopped |
+
+Acquire file admission before SQL write ownership. Low-level file writers that lack an outer lease fail immediately
+rather than waiting in inverted lock order; their callers must roll back and retry the transaction.
+Read-only health and SQL queries remain available; routes that audit, consume tokens or lazily create configuration are writes.
+Long uploads/transactions can cause the capture attempt to time out instead of being forcibly interrupted.
+Continuous writers may prevent admission; a timed-out attempt never falls back to an uncoordinated backup.
+
+Timeout, missing files, validation failure and unsupported storage retain previous published backups.
+Normal failures clean up the candidate/staging files and release leases. Process exit releases kernel leases;
+a hard kill or host crash can leave private staging/candidate files for offline operator cleanup.
+Hard-linked staging retains disk space after a live blob is deleted until staging is removed.
+The deadline is cooperative, not a hard real-time guarantee against stalled kernel I/O.
+Restore and post-capture compression/verification are not subject to the short live-capture budget.
+
+This boundary does not repair pre-existing filesystem/database inconsistencies or make failed business transactions atomic.
+It does not certify TLS usability, application-version compatibility, storage durability after power loss or fleet recovery.
+Concurrency acceptance uses synthetic data, threads, isolated CLI processes and mocked HTTP transports, not live maintenance.
+
 ## 4. Database migration contract
 
 Replace implicit production schema guessing with an explicit schema version and an ordered migration registry.
@@ -116,6 +171,7 @@ The existing unversioned EAM schema needs an inspected baseline transition, not 
 
 - Fresh installation creates the current supported schema through the same registry.
 - A known prior schema upgrades only after a verified recoverable snapshot and exclusive migration ownership.
+- Capture must not be invoked inside an admitted mutation or open SQL write transaction; migration orchestration must respect lock order.
 - A newer unknown schema is rejected before application writes or worker startup.
 - Failed migration rolls back its transaction and does not advance the recorded version.
 - Non-transactional steps require an explicit recovery procedure; no silent retry of a partially applied step.

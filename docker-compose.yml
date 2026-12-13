@@ -21,6 +21,8 @@ services:
       EAM_BACKUP_PASSPHRASE: ${EAM_BACKUP_PASSPHRASE:-}
       EAM_BACKUP_INTERVAL_H: ${EAM_BACKUP_INTERVAL_H:-0}
       EAM_BACKUP_KEEP: ${EAM_BACKUP_KEEP:-7}
+      # Empty delegates the timeout default to server Settings (single source).
+      EAM_BACKUP_SNAPSHOT_TIMEOUT_S: ${EAM_BACKUP_SNAPSHOT_TIMEOUT_S:-}
       EAM_ADMIN_USER: ${EAM_ADMIN_USER:-admin}
       EAM_ADMIN_PASSWORD: ${EAM_ADMIN_PASSWORD:?set EAM_ADMIN_PASSWORD in .env}
       # Public file endpoint (pushes, agent updates, rescue uploads). UPnP detection of the router's

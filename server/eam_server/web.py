@@ -34,8 +34,10 @@ from .i18n import LANGS, pick_lang, translate
 from .models import (ROLES, AuditLog, Blob, Command, Device, DeviceEvent, EnrollToken, RecoveryKey, Rescue, User,
                      utcnow)
 from .mqtt_worker import MqttWorker
+from .maintenance import mutation, WriteGateMiddleware
 
 log = logging.getLogger("eam.web")
+BACKUP_NOW_PATH = "/settings/backup-now"
 HERE = Path(__file__).parent
 
 
@@ -112,7 +114,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                 notify.send("Backup failed", "the scheduled server backup failed - check the logs", "high", "warning")
 
     def _sweep() -> dict[str, int]:
-        with db() as s:
+        with mutation(settings.data_dir), db() as s:
             counts = housekeep.sweep(settings, keys, s, svc.get_policy(s))
             s.commit()
             return counts
@@ -149,6 +151,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     app.state.engine, app.state.worker, app.state.settings, app.state.keys = engine, worker, settings, keys
     app.state.endpoint = ep_mgr
     notify.configure(settings)  # high-signal event alerts (data/notify.json; off by default)
+    app.add_middleware(WriteGateMiddleware, root=settings.data_dir, excluded_posts=(BACKUP_NOW_PATH,))
     app.add_middleware(SessionMiddleware, secret_key=keys.session_secret, session_cookie="eam_session",
                        max_age=12 * 3600, same_site="lax", https_only=settings.cookie_secure)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
@@ -728,7 +731,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             s.commit()
         return RedirectResponse("/settings#notify", status_code=303)
 
-    @app.post("/settings/backup-now", dependencies=[Depends(check_csrf)])
+    @app.post(BACKUP_NOW_PATH, dependencies=[Depends(check_csrf)])
     async def settings_backup_now(request: Request, user: User = Depends(require("admin"))):
         if not settings.backup_dir or len(settings.backup_passphrase) < backup.MIN_PASSPHRASE:
             raise HTTPException(400, "set EAM_BACKUP_DIR and a long EAM_BACKUP_PASSPHRASE first")
@@ -736,9 +739,11 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             out = await asyncio.to_thread(backup.scheduled, settings, keys.db_key)
         except backup.BackupError as e:
             raise HTTPException(400, str(e)) from e
-        with db() as s:
-            svc.audit(s, user.username, "backup.create", out.name, ip=client_ip(request))
-            s.commit()
+        def record_backup():
+            with mutation(settings.data_dir), db() as s:
+                svc.audit(s, user.username, "backup.create", out.name, ip=client_ip(request))
+                s.commit()
+        await asyncio.to_thread(record_backup)
         return RedirectResponse("/settings#backups", status_code=303)
 
     @app.post("/settings/cleanup-now", dependencies=[Depends(check_csrf)])

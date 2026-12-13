@@ -837,6 +837,8 @@ def store_blob(settings: Settings, keys: ServerKeys, s: Session, fileobj, *, kin
                version: str = "", device_id: str | None = None, max_bytes: int | None = None) -> Blob:
     """Encrypt an uploaded file into data/blobs and register it."""
     from .blobstore import BlobWriter
+    from .maintenance import guard_session
+    guard_session(s, settings.data_dir)
     max_bytes = max_bytes or settings.max_upload_mb << 20
     blob_id = uuid.uuid4().hex
     w = BlobWriter(settings.blob_dir / blob_id, keys.kek, blob_id)

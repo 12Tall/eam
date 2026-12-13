@@ -26,6 +26,7 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from .config import ServerKeys, Settings
+from .maintenance import guard_session
 from .models import Blob, Command, DeviceEvent, InventorySnapshot, Rescue, Transfer, utcnow
 
 log = logging.getLogger("eam.housekeep")
@@ -45,6 +46,7 @@ def _delete_blob(settings: Settings, s: Session, blob_id: str) -> None:
 
 def sweep(settings: Settings, keys: ServerKeys, s: Session, policy: dict[str, Any], now=None) -> dict[str, int]:
     """One housekeeping pass. Returns a count of what was removed (all zero if nothing was due)."""
+    guard_session(s, settings.data_dir)
     now = now or utcnow()
     counts = {"transfers": 0, "rescues": 0, "rescue_blobs": 0, "soft_blobs": 0, "orphan_files": 0}
 

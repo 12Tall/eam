@@ -38,6 +38,7 @@ from sqlmodel import Session, select
 
 from . import blobstore
 from . import identity
+from .maintenance import mutation, WriteGateMiddleware
 from . import protocol as p
 from .config import ServerKeys, Settings
 from .models import Blob, Device, Rescue, Setting, Transfer, utcnow
@@ -53,6 +54,11 @@ RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12",
 # ---------------------------------------------------------------- certificate
 
 def ensure_cert(settings: Settings) -> str:
+    with mutation(settings.data_dir):
+        return _ensure_cert(settings)
+
+
+def _ensure_cert(settings: Settings) -> str:
     """Create the endpoint key + self-signed certificate if missing. Returns the cert SHA-256 (hex of DER)."""
     crt, key = settings.endpoint_cert_path, settings.endpoint_key_path
     if not crt.exists() or not key.exists():
@@ -313,6 +319,7 @@ class EndpointManager:
 
 def create_endpoint_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(WriteGateMiddleware, root=settings.data_dir)
     blob_dir = settings.blob_dir
 
     def not_found() -> Response:

@@ -112,35 +112,34 @@ def test_excluded_kek_requires_the_original_external_key(env, tmp_path, monkeypa
 @pytest.mark.parametrize("fault", ["missing_blob", "damaged_blob", "wrong_size", "wrong_hash", "manifest_count"])
 def test_offline_check_rejects_unusable_but_decryptable_snapshots(
         env, stored_blob, tmp_path, monkeypatch, recovery_temps, fault):
-    settings, keys, engine = env
-    path = settings.blob_dir / stored_blob
-    if fault == "missing_blob":
-        path.unlink()
-    elif fault == "damaged_blob":
-        contents = bytearray(path.read_bytes())
-        contents[-1] ^= 1
-        path.write_bytes(contents)
-    elif fault in {"wrong_size", "wrong_hash"}:
-        with Session(engine) as s:
-            blob = s.get(Blob, stored_blob)
-            if fault == "wrong_size":
-                blob.size += 1
-            else:
-                blob.sha256 = "0" * 64
-            s.add(blob)
-            s.commit()
-    else:
-        snapshot = backup._db_snapshot
-
-        def wrong_counts(*args):
-            counts = snapshot(*args)
-            counts["blob"] += 1
-            return counts
-
-        monkeypatch.setattr(backup, "_db_snapshot", wrong_counts)
+    settings, keys, _ = env
     out = tmp_path / "snapshot.eamb"
     backup.create(settings, keys.db_key, out, PASSPHRASE)
-    # Transport/archive integrity alone cannot prove database and blob agreement.
+    original_restore = backup.restore
+
+    def restore_with_fault(restored, *args, **kwargs):
+        manifest = original_restore(restored, *args, **kwargs)
+        path = restored.blob_dir / stored_blob
+        if fault == "missing_blob":
+            path.unlink()
+        elif fault == "damaged_blob":
+            contents = bytearray(path.read_bytes())
+            contents[-1] ^= 1
+            path.write_bytes(contents)
+        elif fault in {"wrong_size", "wrong_hash"}:
+            with closing(db._connect(restored.db_path, keys.db_key)) as conn:
+                if fault == "wrong_size":
+                    conn.execute("UPDATE blob SET size=size+1 WHERE id=?", (stored_blob,))
+                else:
+                    conn.execute("UPDATE blob SET sha256=? WHERE id=?", ("0" * 64, stored_blob))
+                conn.commit()
+        else:
+            manifest["tables"]["blob"] += 1
+        return manifest
+
+    # Inject a restore-boundary fault: the coordinated producer now refuses to
+    # publish unusable input, but offline verification must still detect defects.
+    monkeypatch.setattr(backup, "restore", restore_with_fault)
     assert backup.verify(out, PASSPHRASE)["files"]
     with pytest.raises(backup.BackupError) as exc:
         backup.check_recovery(out, PASSPHRASE)

@@ -32,9 +32,15 @@ from .auth import hash_password
 from .config import Settings, init_keys, load_keys
 from .db import make_engine
 from .models import ROLES, User
+from .maintenance import mutation
 
 
 def _bootstrap(settings: Settings):
+    with mutation(settings.data_dir):
+        return _bootstrap_state(settings)
+
+
+def _bootstrap_state(settings: Settings):
     created = init_keys(settings)
     keys = load_keys(settings)
     engine = make_engine(settings.db_path, keys.db_key)
@@ -161,6 +167,14 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     if args.cmd in ("restore", "backup") and (args.cmd == "restore" or args.verify or args.check_recovery):
         return _backup_cli(settings, args, None)
+    # Serving must not hold admission for its lifetime, and capture needs an exclusive lease.
+    if args.cmd in {"serve", "backup"}:
+        return _run(settings, args)
+    with mutation(settings.data_dir):
+        return _run(settings, args)
+
+
+def _run(settings: Settings, args) -> int:
     keys, engine = _bootstrap(settings)
     if args.cmd == "backup":
         return _backup_cli(settings, args, keys)
@@ -180,10 +194,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "rotate-keys":
         from .config import rotate_keys
-        gen = rotate_keys(settings)
-        with Session(engine) as s:
-            svc.audit(s, "cli", "server.rotate_keys", str(gen))
-            s.commit()
+        with mutation(settings.data_dir):
+            gen = rotate_keys(settings)
+            with Session(engine) as s:
+                svc.audit(s, "cli", "server.rotate_keys", str(gen))
+                s.commit()
         print(f"server key generation {gen} created. Restart the server; devices switch at their next hello.")
         print("IMPORTANT: back up keys.json again (python -m eam_server backup).")
         return 0

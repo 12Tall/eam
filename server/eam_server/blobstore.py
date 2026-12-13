@@ -18,6 +18,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .maintenance import mutation
+
 MAGIC = b"EAMB1\x00"
 CHUNK = 1 << 20
 TAG = 16
@@ -74,7 +76,9 @@ class BlobWriter:
         self.f.flush()
         os.fsync(self.f.fileno())
         self.f.close()
-        os.replace(self.tmp, self.path)
+        # Published blob inodes are immutable. Snapshot hard links may outlive deletion.
+        with mutation(self.path.parent.parent, wait=False):
+            os.replace(self.tmp, self.path)
         return self.size, self.sha.hexdigest()
 
     def abort(self) -> None:

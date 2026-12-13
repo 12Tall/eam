@@ -6,16 +6,31 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .protocol import Identity, b64d, b64e
+from .maintenance import mutation
 
 NOTIFY_CONFIG_FILENAME = "notify.json"
+DEFAULT_SNAPSHOT_TIMEOUT_S = 30.0
+
+
+def validate_snapshot_timeout(value: float | str) -> float:
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("EAM_BACKUP_SNAPSHOT_TIMEOUT_S must be finite and positive")
+    return value
+
+
+def _snapshot_timeout() -> float:
+    return validate_snapshot_timeout(os.environ.get("EAM_BACKUP_SNAPSHOT_TIMEOUT_S") or DEFAULT_SNAPSHOT_TIMEOUT_S)
 
 
 @dataclass
@@ -53,6 +68,7 @@ class Settings:
     backup_interval_h: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_INTERVAL_H", "0")))  # 0 = off
     backup_keep: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_KEEP", "7")))
     backup_plain_db: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PLAIN_DB", ""))  # also write a plain SQLite copy
+    backup_snapshot_timeout_s: float = field(default_factory=_snapshot_timeout)
 
     @property
     def db_path(self) -> Path:
@@ -122,14 +138,24 @@ class ServerKeys:
 
 
 def _write_private(path: Path, data: bytes) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    with mutation(path.parent):
+        fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def init_keys(settings: Settings) -> bool:
+    """Create key material as one snapshot-coordinated operation."""
+    with mutation(settings.data_dir):
+        return _init_keys(settings)
+
+
+def _init_keys(settings: Settings) -> bool:
     """Create keys.json and kek.key if missing. Returns True if anything was created."""
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     created = False
@@ -170,6 +196,11 @@ def load_keys(settings: Settings, *, kek_b64: str | None = None) -> ServerKeys:
 
 
 def rotate_keys(settings: Settings, keys: ServerKeys | None = None) -> int:
+    with mutation(settings.data_dir):
+        return _rotate_keys(settings, keys)
+
+
+def _rotate_keys(settings: Settings, keys: ServerKeys | None = None) -> int:
     """Add a new server key generation and make it current (DESIGN.md §3.3, PROTOCOL.md §6 server.rotate).
     Old generations stay so devices that have not switched yet can still talk to the server and be
     told the new keys. Updates `keys` in place when given (running server)."""
