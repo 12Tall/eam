@@ -187,8 +187,10 @@ All development tests use disposable encrypted databases. Existing project/VM da
 ### 4.1 Supported baseline and immutable history
 
 - `schema_migrations/0001_eam_baseline.json` freezes the complete c4ac0bb EAM schema (12 business tables and indexes).
-- Schema v1 adds the version journal. Fresh creation and adoption use the same ordered registry.
-- Adoption recognises the exact complete encrypted unversioned schema, then records v1 without rebuilding business tables.
+- Schema v1 adds the version journal. Schema v2 (`0002_notification_outbox.json`) adds the notification queue and singleton counters.
+- Fresh creation and upgrades use the same ordered registry; historical migration files are not rewritten.
+- Adoption recognises the complete encrypted unversioned schema, records v1 without rebuilding business tables, then applies later steps.
+- Existing v1 stores require the explicit verified-backup/offline upgrade to v2; service startup does not upgrade them.
 - Missing columns/indexes, extra objects, schema drift or changed history checksums cause refusal, not guessed repairs.
 - Recognition compares stored SQL declarations; hand-built equivalent variants can require compatibility review.
 - Historical plaintext/partial schemas need a separately reviewed import path; M1 does not convert them in place.
@@ -230,38 +232,89 @@ No migration command starts services, sends alerts or resumes endpoint commands.
 
 ### 5.1 Data and transaction boundaries
 
-Introduce a server-side notification outbox after explicit migrations are available.
-Proposed fields: event ID, category, redacted payload, destination revision, status, attempt count,
-next-attempt time, lease expiry, creation/expiry times and a sanitised last-error code.
-Persist destination references, not notification-channel secrets or arbitrary credential-bearing URLs.
+N1 implements a SQLCipher-backed outbox with event identity, category, minimal subject, opaque destination reference,
+status, attempts, next-attempt/lease/expiry/retention times and sanitised error codes. It is not an endpoint command queue.
+Body rendering uses a fixed allowlist: category, server event time, hostname (fallback device ID) and fixed explanation.
+No raw event details, public IPs, usernames, volume/path details, command output, codes or credentials are copied.
+Channel secrets remain in private notification configuration, not the queue. Existing URL authentication, if configured,
+also stays only in that private configuration and the ephemeral request, not queue/new audit fields or client logs.
+Historical audit rows are not rewritten or retrospectively sanitised by this change.
+Hostnames/IDs are still identifying data,
+not anonymous data; this is structural minimisation, not a guarantee about arbitrary user-chosen device names.
 
-Where a business event is written in a database transaction, insert its outbox row in that same transaction.
-Non-database sources need an explicit enqueue boundary and a documented residual loss window.
-Do not describe a best-effort callback after commit as atomic delivery.
+For admitted business alerts, the row is inserted in the same transaction as the event; rollback removes both.
+Stable IDs suppress duplicate admission while the row is retained, not forever after retention cleanup.
+Disabled/unconfigured periods do not accumulate new notifications. Malformed configuration fails closed without repair.
+A missing configuration pauses existing delivery; explicit server/channel changes cancel old queued destinations.
+Scheduled backup failures use a separate transaction; a crash or unavailable database before commit can lose that alert.
+Capacity rejection is intentional loss, not a promise of atomic eventual delivery: see the limits below.
 
 ### 5.2 Worker and delivery semantics
 
 `pending → leased → delivered`; retryable failures return to `pending` with a bounded schedule.
 Exhausted/permanent failures become `failed`; expired events become `expired`.
-A crashed worker's expired lease becomes eligible again. Shutdown stops leasing and finishes or releases in-flight work.
+A crashed worker's expired lease becomes eligible again only within expiry and attempt limits.
+A lease consumes an attempt even if the process crashes before HTTP; stale completions cannot overwrite newer leases.
+Shutdown starts no further worker iterations and drains the current claim/send/finalise unit before returning.
 
 - Delivery is at-least-once where retry remains possible, not exactly-once.
 - Stable event IDs deduplicate enqueueing; a provider may still receive a duplicate after an ambiguous response.
 - Timeouts, retry limits, backoff, lease duration and retention are centrally defined, not copied across workers/tests.
 - Respect bounded provider retry guidance; avoid hot loops and unlimited threads or queue growth.
 - Disablement pauses delivery. Destination/channel rotation must not redirect old messages silently.
-- Proposed rotation rule: cancel pending old-destination messages and audit the change; confirm before implementation.
+- Approved rotation rule: cancel old pending/retry tasks, preserve cancellation state, never redirect them to a new destination.
+- A committed lease is the attempt-start boundary; an already-started attempt can still finish after disablement/rotation/expiry.
+- Configuration replacement and lease admission share `.eam-notify.lock`; reserve SQLite before that lock, never the reverse.
+- No network I/O holds the snapshot gate, configuration lock or SQL writer. Config JSON and audit SQL are not one atomic commit.
+- Rotation is rechecked by the worker even if a process exits between configuration replacement and its audit transaction.
 - Record provider acceptance separately from human acknowledgement; an HTTP success is not proof of reading.
 - A delivery failure must not recursively generate an unlimited stream of notifications through the same failed channel.
 
 One-time authentication/confirmation codes are a separate expiry-sensitive flow.
 Do not put them into the general delayed alert queue or accidentally send stale codes after an outage.
 
-### 5.3 Acceptance
+### 5.3 Approved limits and operational scope
 
-Mock provider success, timeout, rate limits, permanent errors and recovery after process restart.
-Test transaction rollback, lease recovery, duplicate enqueueing, expiry, disablement and destination rotation.
-No tests contact a public notification service. Logs/status must exclude channels, tokens, keys and sensitive device data.
+Defaults live only in `notification_policy.NotificationPolicy`; environment/Compose blanks delegate to it.
+
+| Parameter | Default | Semantics |
+| --- | --- | --- |
+| `EAM_NOTIFY_TTL_SECONDS` | 86400 | Pinned at event admission; no extension on pause/restart |
+| `EAM_NOTIFY_MAX_ATTEMPTS` | 12 | Includes first attempt; pinned at admission |
+| `EAM_NOTIFY_RETRY_INITIAL_SECONDS` | 60 | Exponential backoff with equal jitter |
+| `EAM_NOTIFY_RETRY_MAX_SECONDS` | 3600 | Normal backoff cap, not permission to shorten provider Retry-After |
+| `EAM_NOTIFY_RETENTION_SECONDS` | 604800 | Pinned on becoming terminal; cleanup also requires event expiry |
+| `EAM_NOTIFY_MAX_RECORDS` | 10000 | All outbox rows, including retained terminal records |
+
+Retry temporary transport failures and HTTP 408/429/5xx. Permanent requests/TLS verification failures stop.
+Respect valid Retry-After dates/delays, including beyond the normal cap; expiry still stops further attempts.
+A task can exhaust attempts before its validity period ends. None of these limits guarantees delivery or fleet performance.
+The worker has one active lease per root, a total HTTP deadline, bounded polling and batched cleanup.
+
+Full queues discard new notifications without later reconstruction/replay. Business transactions and old rows are preserved.
+A fixed-size singleton counts overflow admissions, not necessarily distinct lost events; its integer counter saturates safely.
+No recursive overflow notification is sent through the same failed/full channel. The counter survives row cleanup.
+Lowering capacity does not evict existing data. Only expired terminal rows past their retention become eligible for deletion.
+After downtime, expiry/cancellation is recorded during reconciliation; terminal retention starts at that transition.
+This does not delete business events/audits/keys/backups, compact SQLite/WAL files or control provider/backup retention.
+
+`alerts-status` is local, read-only aggregate diagnostics: no bootstrap, config creation, worker or network startup.
+No new web UI or unauthenticated detailed health data is introduced; broader readiness/health integration remains O1.
+The supported deployment remains one server on a local POSIX filesystem with cooperating CLI processes.
+Do not remove any coordination lock file while processes run; old binaries/direct edits bypass these protocols.
+
+Restoring/checking/migrating a backup never starts delivery. A later authorised server start can resume enabled,
+unexpired restored tasks. Provider acceptance after the snapshot may then be repeated: there is no exactly-once guarantee.
+Inspect configuration/status before resuming; no real restore, notification or production deployment was exercised here.
+
+### 5.4 Acceptance
+
+Use synthetic stores, mock providers and loopback capture only, never a public notification service.
+Cover transaction rollback, capacity races, stale leases/reopen, expiry after lock admission, rotation away and back,
+retention/expiry intersection, restart recovery, shutdown drain, transport classification and Retry-After.
+Verify migration from v1 with a pre-upgrade recovery bundle, backup preservation of queue state and no offline sends.
+Check that HTTP wire logs (including provider headers), status and exceptions omit channels, credentials and device content.
+Local tests do not establish production provider quotas, disk headroom, throughput, human acknowledgement or power-loss durability.
 
 ## 6. Health, capacity and privacy
 

@@ -11,6 +11,7 @@
     python -m eam_server restore --in FILE [--force]
     python -m eam_server export-db --out FILE        plain (UNENCRYPTED) SQLite copy for inspection only
     python -m eam_server rotate-keys                new server key generation (restart the server afterwards)
+    python -m eam_server alerts-status              read-only aggregate notification state, no sending/bootstrap
     python -m eam_server db-status                  read-only schema/version inspection, no bootstrap
     python -m eam_server migrate --offline --backup FILE  offline upgrade with a new verified recovery bundle
 """
@@ -157,6 +158,7 @@ def _main(argv: list[str] | None = None) -> int:
     sub.add_parser("init")
     sub.add_parser("info")
     sub.add_parser("db-status")
+    sub.add_parser("alerts-status")
     mg = sub.add_parser("migrate")
     mg.add_argument("--offline", action="store_true", required=True,
                     help="confirm all services and other writers, including older binaries, have been stopped")
@@ -197,6 +199,10 @@ def _main(argv: list[str] | None = None) -> int:
     if args.cmd == "db-status":
         from .migrate import status
         print(json.dumps(status(settings), indent=2))
+        return 0
+    if args.cmd == "alerts-status":
+        from .outbox import inspect_status
+        print(json.dumps(inspect_status(settings), indent=2))
         return 0
     if args.cmd == "migrate":
         from .backup import BackupError

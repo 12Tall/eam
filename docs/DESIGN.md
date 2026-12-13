@@ -322,15 +322,32 @@ propagate within one heartbeat and the address is never published in clear on th
 
 ### 8.1 Alerts (phase 5)
 
-Optional push notifications for high-signal events, so admins do not have to watch the console.
-`data/notify.json` holds a unique random **channel id** (generated once; "Regenerate" makes a new
-one), a push `server` (default `https://ntfy.sh`) and an on/off flag. Each alert is one HTTP POST to
-`<server>/<channel>` in the ntfy format (Title / Priority / Tags headers, UTF-8 body), fired from a
-daemon thread so it never blocks or breaks command handling. Alerts are sent for: a **lost** device
-coming online, tamper events (`device.tamper`), offline self-lock, agent removal, and completed
-wipes. The channel id is the only secret, so it is treated like a password and shown only to admins;
-alerts contain a device hostname and the event, never recovery keys, passwords or the admin's
-identity. Self-host ntfy to keep everything on-premises.
+Optional high-signal notifications remain off by default. `data/notify.json` holds the secret channel,
+push server (default `https://ntfy.sh`), enablement and a destination generation. Treat the channel
+like a password; use a private ntfy service when required by the organisation's privacy policy.
+
+Ordinary alerts now enter `notificationoutbox` in their business transaction; a serial background
+worker sends ntfy-compatible HTTP requests outside SQL/file locks. Existing event sources are unchanged.
+Scheduled backup failures have a separate enqueue transaction and retain a pre-commit loss window.
+The MQTT/endpoint command queue is not this notification outbox and is not extended by N1.
+
+Queued content is limited to category, server event time, hostname (or device ID) and fixed copy.
+Public IPs, usernames, volume/path details, command output and credentials are excluded.
+Destination references contain no channel or credential-bearing URL. HTTP client traces are redacted
+only for notification requests, including the immediate confirmation-code/test path.
+
+Approved policy: 24-hour validity, at most 12 attempts, exponential backoff from about one minute
+with jitter and a one-hour normal cap. Terminal records become eligible for cleanup after seven days
+AND event expiry. The 10,000-record total admission cap includes retained terminal records.
+A full queue drops new notifications without later replay, preserves business transactions, and
+increments a bounded diagnostic counter. All policy defaults live in `NotificationPolicy`.
+
+Disabling pauses existing tasks but does not collect new ones; expiry continues. Destination rotation
+cancels old pending/retry tasks without redirecting them. Already-started attempts may complete.
+HTTP success means provider acceptance, not reading; ambiguous responses/restored backups can duplicate.
+One-time confirmation codes and the manual test retain their immediate, non-durable path, never this queue.
+See the [delivery contract](PRODUCTION-READINESS.md#5-durable-alert-delivery-contract)
+and [operator guidance](RUNBOOK.md#durable-alert-delivery).
 
 ### 8.2 Scheduled backups (phase 5)
 
@@ -406,6 +423,8 @@ See the [schema contract and supported baseline](PRODUCTION-READINESS.md#4-datab
 | `auditlog` | ts, actor, action, target, detail, ip |
 | `deviceevent` | device_id, ts, kind, detail |
 | `eam_schema_history` | version, source_version, migration_id, checksum, applied_at; committed with user_version |
+| `notificationoutbox` | event_id, category, subject, opaque destination, status, attempts, expiry, lease and terminal-retention times |
+| `notificationstate` | singleton overflow counter and last-overflow time; no alert body |
 
 ### 9.3 Command delivery
 Commands are rows first, messages second. The MQTT worker sends queued commands to online

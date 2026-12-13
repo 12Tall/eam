@@ -23,6 +23,13 @@ services:
       EAM_BACKUP_KEEP: ${EAM_BACKUP_KEEP:-7}
       # Empty delegates the timeout default to server Settings (single source).
       EAM_BACKUP_SNAPSHOT_TIMEOUT_S: ${EAM_BACKUP_SNAPSHOT_TIMEOUT_S:-}
+      # Empty values delegate all alert-policy defaults to NotificationPolicy.
+      EAM_NOTIFY_TTL_SECONDS: ${EAM_NOTIFY_TTL_SECONDS:-}
+      EAM_NOTIFY_MAX_ATTEMPTS: ${EAM_NOTIFY_MAX_ATTEMPTS:-}
+      EAM_NOTIFY_RETRY_INITIAL_SECONDS: ${EAM_NOTIFY_RETRY_INITIAL_SECONDS:-}
+      EAM_NOTIFY_RETRY_MAX_SECONDS: ${EAM_NOTIFY_RETRY_MAX_SECONDS:-}
+      EAM_NOTIFY_RETENTION_SECONDS: ${EAM_NOTIFY_RETENTION_SECONDS:-}
+      EAM_NOTIFY_MAX_RECORDS: ${EAM_NOTIFY_MAX_RECORDS:-}
       EAM_ADMIN_USER: ${EAM_ADMIN_USER:-admin}
       EAM_ADMIN_PASSWORD: ${EAM_ADMIN_PASSWORD:?set EAM_ADMIN_PASSWORD in .env}
       # Public file endpoint (pushes, agent updates, rescue uploads). UPnP detection of the router's

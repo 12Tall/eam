@@ -18,7 +18,8 @@ from threading import get_ident
 
 LOCK_FILENAME = ".eam-maintenance.lock"
 RUNTIME_LOCK_FILENAME = ".eam-runtime.lock"
-LOCK_FILENAMES = (LOCK_FILENAME, RUNTIME_LOCK_FILENAME)
+NOTIFY_LOCK_FILENAME = ".eam-notify.lock"
+LOCK_FILENAMES = (LOCK_FILENAME, RUNTIME_LOCK_FILENAME, NOTIFY_LOCK_FILENAME)
 _OFFLINE_OWNER = ContextVar("eam_offline_owner", default=None)
 POLL_SECONDS = 0.01
 _SESSION_LEASES = "eam_maintenance_leases"
@@ -129,6 +130,21 @@ def mutation(root: Path, *, wait: bool = True):
             yield
         finally:
             lease.close()
+
+
+@contextmanager
+def notification_config_lock(root: Path):
+    """Serialize config replacement and the start of delivery attempts (never HTTP).
+
+    Callers take mutation admission first. DB users reserve their SQLite writer
+    BEFORE this lock; config writers release it BEFORE starting any SQL transaction.
+    """
+    lease = _Lease(root, exclusive=True, filename=NOTIFY_LOCK_FILENAME)
+    try:
+        lease.wait()
+        yield
+    finally:
+        lease.close()
 
 
 @contextmanager

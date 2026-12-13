@@ -47,7 +47,7 @@ def _load(version: int, name: str) -> Migration:
     return replace(step, statements=tuple(json.loads(path.read_text())))
 
 
-MIGRATIONS = (_load(BASELINE_VERSION, "eam_baseline"),)
+MIGRATIONS = (_load(BASELINE_VERSION, "eam_baseline"), _load(2, "notification_outbox"))
 
 
 def current_version() -> int:

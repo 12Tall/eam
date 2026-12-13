@@ -1,10 +1,12 @@
 """Alert notifications: unique channel id, real POST round-trip, disabled = silent."""
 
+import asyncio
 import http.server
+import logging
 import threading
 import time
 
-from eam_server import notify
+from eam_server import notify, outbox
 
 
 class Capture(http.server.BaseHTTPRequestHandler):
@@ -18,6 +20,7 @@ class Capture(http.server.BaseHTTPRequestHandler):
         Capture.posts.append((self.path, dict(self.headers), body))
         self.send_response(200)
         self.send_header("Content-Length", "0")
+        self.send_header("X-Synthetic-Echo", self.path)
         self.end_headers()
 
 
@@ -37,7 +40,8 @@ def test_channel_is_unique_and_persistent(env):
     assert new != cfg["channel"] and notify.load(settings)["channel"] == new   # unique + changed
 
 
-def test_send_only_when_enabled(env):
+def test_send_only_when_enabled(env, caplog):
+    caplog.set_level(logging.DEBUG)
     settings, keys, engine = env
     Capture.posts.clear()
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Capture)
@@ -61,8 +65,14 @@ def test_send_only_when_enabled(env):
             s.add(d)
             s.commit()
         send(keys, engine, agent, "heartbeat", {"console_user": "u"})
+        assert not Capture.posts  # admission alone never makes a network request
+        attempt = outbox.claim(engine, settings)
+        assert attempt is not None
+        outbox.finish(engine, settings, attempt, asyncio.run(outbox.deliver(attempt)))
         path, headers, body = _wait_posts(1)[-1]
         assert headers.get("Title") == "Lost device online" and b"PC-LOST" in body and headers.get("Priority") == "urgent"
+        assert notify.load(settings)["channel"] not in caplog.text
+        assert "PC-LOST" not in caplog.text
 
         Capture.posts.clear()
         notify.save(settings, {**notify.load(settings), "enabled": False})

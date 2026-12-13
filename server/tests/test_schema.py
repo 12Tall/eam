@@ -162,7 +162,7 @@ def test_corrupted_migration_history_is_rejected(env, field):
     settings, keys, _ = env
     with closing(db._connect(settings.db_path, keys.db_key)) as conn:
         value = 99 if field == "source_version" else "synthetic-invalid"
-        conn.execute(f"UPDATE {schema.HISTORY_TABLE} SET {field}=?", (value,))
+        conn.execute(f"UPDATE {schema.HISTORY_TABLE} SET {field}=? WHERE version=?", (value, schema.BASELINE_VERSION))
         conn.commit()
     before = settings.db_path.read_bytes()
     with pytest.raises(schema.SchemaError, match="history"):

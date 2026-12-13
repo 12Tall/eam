@@ -131,12 +131,14 @@ The production target is approved; this does not mark the following implementati
 B1 was published in `ba1b774`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49113159332).
 B2a was published in `b181672`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49114330439).
 B2b was published in `c4ac0bb`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49118795762).
-M1 is implemented locally and awaits exact-commit CI/publication. These do not imply whole-system recovery acceptance.
+M1 was published in `e7ddef9`; its [exact-commit CI passed](https://github.com/12Tall/eam/actions/runs/49126016534).
+N1 is implemented and locally verified (194 Python tests passed, 1 expected skip), pending publication/exact-commit CI.
+These do not imply whole-system recovery or real notification-delivery acceptance.
 
 - [x] Backup configuration coverage, active-key source consistency and shared restore preflight (B1)
 - [x] Offline recovery verification in a private temporary directory (B2a)
 - [x] Coordinated live-backup consistency within the documented single-host scope (B2b)
-- [ ] Explicit schema versions, ordered migrations and failure recovery (M1)
+- [x] Explicit schema versions, ordered migrations and failure recovery (M1)
 - [ ] Durable alert outbox, bounded retries and delivery status (N1)
 - [ ] Health, retention, capacity targets and reproducible release evidence (O1)
 - [ ] Production broker/authentication/signing decisions and fresh Windows acceptance

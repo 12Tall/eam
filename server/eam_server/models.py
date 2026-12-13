@@ -9,6 +9,8 @@ from typing import Any
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
+from .notification_policy import PENDING
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -197,6 +199,36 @@ class Transfer(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     last_used_at: datetime | None = None
     completed_at: datetime | None = None
+
+
+class NotificationOutbox(SQLModel, table=True):
+    """Minimal alert content, never endpoint commands, channel secrets or confirmation codes.
+
+    Epoch seconds are server times. Expiry and attempt limits are pinned at admission;
+    retention is pinned when an event becomes terminal.
+    """
+    event_id: str = Field(primary_key=True)
+    category: str
+    subject: str
+    destination: str = Field(index=True)  # opaque fingerprint including destination generation
+    created_at: float
+    expires_at: float
+    max_attempts: int
+    status: str = Field(default=PENDING, index=True)
+    attempts: int = 0
+    next_attempt_at: float = Field(index=True)
+    lease_token: str | None = None
+    lease_until: float | None = None
+    terminal_at: float | None = None
+    delete_after: float | None = Field(default=None, index=True)
+    last_error: str = ""
+
+
+class NotificationState(SQLModel, table=True):
+    """One bounded aggregate row; overload does not create another growing event log."""
+    id: int = Field(primary_key=True)
+    overflow_count: int = 0
+    last_overflow_at: float | None = None
 
 
 class Rescue(SQLModel, table=True):

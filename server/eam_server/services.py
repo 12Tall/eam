@@ -444,9 +444,13 @@ def is_tamper(kind: str) -> bool:
     return kind.startswith(TAMPER_KINDS)
 
 
-def alert(dev: Device, title: str, message: str, priority: str, tag: str) -> None:
-    """Best-effort push notification for a high-signal event (notify.py; off by default)."""
-    notify.send(title, f"{dev.hostname or dev.id}: {message}", priority=priority, tags=[tag])
+def alert(s: Session, dev: Device, category: str, *, source: str | None = None) -> None:
+    """Admit a minimal operational alert in the same business transaction, off by default."""
+    from . import outbox
+    settings = notify.configured()
+    if settings is not None:
+        identifier = outbox.event_id(source or f"{dev.id}:{dev.last_seq_in}:{category}")
+        outbox.enqueue(s, settings, identifier, category, dev.hostname or dev.id)
 
 
 def tamper_alerts(s: Session, device_ids: list[str] | None = None) -> dict[str, int]:
@@ -499,7 +503,7 @@ def _handle_device_msg(s: Session, keys: ServerKeys, dev_id: str, env: p.Envelop
     if not was_online:
         device_event(s, dev.id, "online")
         if dev.status == "lost":
-            alert(dev, "Lost device online", f"connected{(' from ' + dev.public_ip) if dev.public_ip else ''}", "urgent", "rotating_light")
+            alert(s, dev, "lost_online")
     out: list[Outgoing] = []
 
     match kind:
@@ -541,9 +545,9 @@ def _handle_device_msg(s: Session, keys: ServerKeys, dev_id: str, env: p.Envelop
             device_event(s, dev.id, kind, body)
             if is_tamper(kind):
                 audit(s, "device", "device.tamper", dev.id, body)
-                alert(dev, "Tamper alert", kind.removeprefix("agent."), "high", "warning")
+                alert(s, dev, "tamper")
             elif code == "offline_lock":
-                alert(dev, "Device self-locked", "locked itself after being offline too long", "high", "lock")
+                alert(s, dev, "self_locked")
         case _:
             log.info("unknown kind %s from %s", kind, dev.id)
     s.add(dev)
@@ -973,9 +977,9 @@ def _after_result(s: Session, keys: ServerKeys, dev: Device, c: Command, body: d
                 s.add(rk)
         device_event(s, dev.id, "wiped", {"method": "crypto", "volumes": sorted(erased)})
         audit(s, "system", "device.wiped", dev.id, {"method": "crypto", "volumes": sorted(erased)})
-        alert(dev, "Device wiped", f"crypto-erase complete ({', '.join(sorted(erased))})", "urgent", "fire")
+        alert(s, dev, "erase_complete", source=f"{c.id}:erase_complete")
     elif c.action == "wipe.mdm" and real:
         device_event(s, dev.id, "wiped", {"method": "mdm"})
         audit(s, "system", "device.wiped", dev.id, {"method": "mdm"})
-        alert(dev, "Device wiped", "factory reset (MDM) started", "urgent", "fire")
+        alert(s, dev, "reset_started", source=f"{c.id}:reset_started")
     return body

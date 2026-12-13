@@ -118,7 +118,7 @@ docker compose exec eam-server python -m eam_server create-token --label office 
 
 Use one server instance and cooperating CLI processes on the same Linux/POSIX host and local filesystem.
 The data/blob filesystem must support hard links and `flock`.
-Do not delete `.eam-maintenance.lock` or `.eam-runtime.lock` while processes run.
+Do not delete `.eam-maintenance.lock`, `.eam-runtime.lock` or `.eam-notify.lock` while processes run.
 `EAM_BACKUP_SNAPSHOT_TIMEOUT_S` overrides the default 30-second admission/capture budget (blank uses Settings).
 Writes may wait briefly; read-only queries can continue. Long in-flight writes may make a backup attempt time out.
 Compression, encryption and offline verification run after capture releases writes; only a verified candidate is published.
@@ -169,6 +169,43 @@ python -m eam_server db-status
 - Downgrade requires a verified backup and matching application version, restored to an empty offline target.
 - Do not run pre-governance binaries against a versioned store: those binaries cannot enforce newer-version refusal.
 - Starting services and validating device connectivity are separate, explicitly authorised operations.
+
+### Durable alert delivery
+
+N1 requires schema v2. Existing v1 stores must use the offline upgrade above, not normal startup.
+Notifications remain off by default. The policy environment variables do not enable them or change their destination.
+The Settings page retains enablement/server/channel controls; no new delivery dashboard is introduced.
+
+Use the correct `EAM_DATA_DIR` and original external KEK, if applicable, in the installed Python environment:
+
+```bash
+python -m eam_server alerts-status
+```
+
+This command prints aggregate state/overflow counts and configuration validity, without bootstrap or sending.
+`delivered` means HTTP provider acceptance, not human reading. Overflow counts are rejected admissions,
+not necessarily distinct lost events. Malformed configuration pauses sends without regenerating secrets.
+
+- Validity is 24 hours from the server event record, with at most 12 attempts including the first.
+- Retry transient network failures and HTTP 408/429/5xx, with about one minute initial backoff and a one-hour normal cap.
+- Respect provider Retry-After even beyond that cap; expiry/attempt exhaustion can stop delivery earlier.
+- Disablement pauses existing tasks but creates no new ones; expiry does not pause.
+- Server/channel changes cancel old queued/retry tasks, never redirect them. In-flight attempts may still complete.
+- Body content excludes IP, usernames, volumes/paths, command output and secrets; hostnames/IDs remain identifying data.
+- Terminal rows are retained for seven days and until event expiry; cleanup is periodic, not an exact deletion deadline.
+- The 10,000-row cap counts retained terminal rows too. A full queue loses NEW notifications without later replay,
+  while business/audit operations continue. It never evicts old records early to make room.
+- Cleanup does not remove business/audit records, keys or backups, reclaim SQLite/WAL disk space or erase provider copies.
+
+See [policy variables](PRODUCTION-READINESS.md#53-approved-limits-and-operational-scope) for all `EAM_NOTIFY_*` overrides.
+Blank values use the central defaults; values must be finite and positive (attempt/record counts must be integers).
+Environment changes take effect on restart. Expiry/attempt limits are pinned at admission; retention at terminal transition.
+Retry timing changes apply to later retries, not already recorded due times. Lowering capacity does not delete excess rows.
+
+Restore/check/migrate commands never send alerts. Before a separately authorised restart after restore, inspect configuration
+and aggregate status. Enabled, unexpired restored tasks can resume, including duplicates of requests accepted after the snapshot.
+A channel change/replacement must go through the cooperating configuration path; direct file/SQL edits bypass coordination.
+Synthetic tests do not certify provider quotas, production workload, storage durability or actual external delivery.
 
 ---
 
@@ -251,7 +288,7 @@ python -m eam_server db-status
 ## 5. 协调快照与离线验证
 
 协调快照支持同一 Linux/POSIX 主机上的单实例服务器与协作 CLI，要求本地文件系统支持硬链接和 `flock`。
-进程运行时不要删除 `.eam-maintenance.lock` 或 `.eam-runtime.lock`。
+进程运行时不要删除 `.eam-maintenance.lock`、`.eam-runtime.lock` 或 `.eam-notify.lock`。
 `EAM_BACKUP_SNAPSHOT_TIMEOUT_S` 可覆盖默认 30 秒的等待/捕获预算；留空使用 Settings 中的统一默认值。
 捕获时写入可能短暂等待，只读查询可继续；长事务或上传可使本次备份超时，而不是被强制中断。
 压缩、加密与离线完整验证在释放写入后执行，只有通过验证的候选才替换正式备份；失败保留旧备份。
@@ -294,3 +331,23 @@ python -m eam_server db-status
 - 失败后保持离线并检查版本/记录；I/O 中断后保留数据库和日志文件，不手改版本号，不盲目重试。
 - 回退须用匹配版本及已验证备份恢复到空目录；不能直接用不具备版本治理的旧程序打开新版库。
 - 服务启动与设备连接验证另需明确授权；上述流程不代表已完成真实迁移或整机恢复验收。
+
+### 持久化告警投递
+
+N1 使用数据库 v2，旧 v1 库必须走上述离线升级流程。通知仍默认关闭，策略环境变量不会启用通知或更换目的地。
+在正确的服务器 Python 环境及数据目录配置下运行 `python -m eam_server alerts-status`，只查看聚合状态，不初始化或发送。
+
+- 默认有效期24小时、最多12次尝试（含首次）；暂停/重启不续期，次数可能先耗尽。
+- 暂时性网络故障及 HTTP 408/429/5xx 才重试；约1分钟起指数退避，常规上限1小时，尊重服务端等待时间。
+- 关闭时暂停旧任务、不收集新任务，过期时间继续计算。轮换目的地取消旧队列、不改投；已开始的尝试仍可能完成。
+- 正文只有类型、服务器记录时间、主机名或设备ID及固定说明；不含IP、用户名、卷/路径、命令输出和秘密。
+- `delivered` 仅表示通知服务接受，不代表人已读；一次性确认码和手动测试不进入持久队列。
+- 终态记录至少保留7天且有效期结束后，才允许定期清理；不删除业务/审计记录、密钥或备份，也不控制第三方副本。
+- 默认总上限10000条，已结束但尚在保留期的记录也占额度。满时丢弃新通知、不补发，不阻断业务，也不提前挤掉旧记录。
+- 溢出计数持久保存且不含正文，统计拒绝入队次数而非严格去重后的丢失事件数；清理不保证回收SQLite/WAL磁盘空间。
+
+`EAM_NOTIFY_*` 参数及范围见[投递策略表](PRODUCTION-READINESS.md#53-approved-limits-and-operational-scope)。
+留空使用统一默认值；修改环境后重启生效。有效期/次数在入队时固定，保留期限在进入终态时固定，不因重启重算。
+配置损坏时停止投递，不自动重建频道；实际恢复或修改配置另需操作授权。
+恢复/校验/迁移本身不发送通知。之后经授权启动服务时，已启用且未过期的恢复任务可能补发，可能重复快照之后已被接受的通知。
+不要用直接文件/SQL修改绕过协作锁；这些合成测试不代表生产吞吐、外部送达、服务商额度或断电持久性验收。

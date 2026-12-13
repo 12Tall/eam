@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from . import blobstore
 from . import endpoint as ep
 from . import housekeep
 from . import identity
-from . import notify
+from . import notify, outbox
 from . import services as svc
 from .auth import LoginRequired, authenticate, check_csrf, csrf_token, current_user, hash_password, require
 from .config import ServerKeys, Settings
@@ -111,7 +112,12 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
                 log.info("scheduled backup written: %s", out)
             except Exception:  # noqa: BLE001 - a failed backup must not stop the server
                 log.exception("scheduled backup failed")
-                notify.send("Backup failed", "the scheduled server backup failed - check the logs", "high", "warning")
+                occurred_at = time.time()
+                try:
+                    await asyncio.to_thread(outbox.record_backup_failure, engine, settings, occurred_at)
+                except Exception:
+                    # The DB itself may be unavailable: no recursive alert or secret-bearing traceback.
+                    log.warning("backup failure notification could not be queued")
 
     def _sweep() -> dict[str, int]:
         with mutation(settings.data_dir), db() as s:
@@ -141,6 +147,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
             tasks.append(asyncio.create_task(_backup_loop()))
             log.info("scheduled backups every %dh to %s", settings.backup_interval_h, settings.backup_dir)
         tasks.append(asyncio.create_task(_housekeep_loop()))
+        tasks.append(asyncio.create_task(outbox.run(engine, settings)))
         yield
         for task in tasks:
             task.cancel()
@@ -717,9 +724,12 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     @app.post("/settings/notify", dependencies=[Depends(check_csrf)])
     def settings_notify(request: Request, enabled: bool = Form(False), server: str = Form(""),
                         user: User = Depends(require("admin"))):
-        cfg = notify.save(settings, {**notify.load(settings), "enabled": enabled, "server": server or notify.DEFAULT_SERVER})
+        previous = notify.load(settings)
+        cfg = notify.save(settings, {**previous, "enabled": enabled, "server": server or notify.DEFAULT_SERVER})
         with db() as s:
-            svc.audit(s, user.username, "notify.update", "", {"enabled": cfg["enabled"], "server": cfg["server"]}, client_ip(request))
+            outbox.reconcile(s, settings)
+            svc.audit(s, user.username, "notify.update", "", {"enabled": cfg["enabled"],
+                      "destination_changed": notify.destination(previous) != notify.destination(cfg)}, client_ip(request))
             s.commit()
         return RedirectResponse("/settings#notify", status_code=303)
 
@@ -727,6 +737,7 @@ def create_app(settings: Settings, keys: ServerKeys, engine: Engine) -> FastAPI:
     def settings_notify_regen(request: Request, user: User = Depends(require("admin"))):
         notify.regenerate(settings)
         with db() as s:
+            outbox.reconcile(s, settings)
             svc.audit(s, user.username, "notify.regenerate", "", ip=client_ip(request))
             s.commit()
         return RedirectResponse("/settings#notify", status_code=303)

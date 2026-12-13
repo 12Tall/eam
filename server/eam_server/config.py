@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from .protocol import Identity, b64d, b64e
 from .maintenance import mutation
+from .notification_policy import NotificationPolicy
 
 NOTIFY_CONFIG_FILENAME = "notify.json"
 DEFAULT_SNAPSHOT_TIMEOUT_S = 30.0
@@ -69,6 +70,7 @@ class Settings:
     backup_keep: int = field(default_factory=lambda: int(os.environ.get("EAM_BACKUP_KEEP", "7")))
     backup_plain_db: str = field(default_factory=lambda: os.environ.get("EAM_BACKUP_PLAIN_DB", ""))  # also write a plain SQLite copy
     backup_snapshot_timeout_s: float = field(default_factory=_snapshot_timeout)
+    notification_policy: NotificationPolicy = field(default_factory=NotificationPolicy.from_env)
 
     @property
     def db_path(self) -> Path:

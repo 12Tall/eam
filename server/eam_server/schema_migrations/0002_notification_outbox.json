@@ -1,0 +1,8 @@
+[
+  "CREATE TABLE notificationoutbox (\n\tevent_id VARCHAR NOT NULL, \n\tcategory VARCHAR NOT NULL, \n\tsubject VARCHAR NOT NULL, \n\tdestination VARCHAR NOT NULL, \n\tcreated_at FLOAT NOT NULL, \n\texpires_at FLOAT NOT NULL, \n\tmax_attempts INTEGER NOT NULL, \n\tstatus VARCHAR NOT NULL, \n\tattempts INTEGER NOT NULL, \n\tnext_attempt_at FLOAT NOT NULL, \n\tlease_token VARCHAR, \n\tlease_until FLOAT, \n\tterminal_at FLOAT, \n\tdelete_after FLOAT, \n\tlast_error VARCHAR NOT NULL, \n\tPRIMARY KEY (event_id)\n)",
+  "CREATE TABLE notificationstate (\n\tid INTEGER NOT NULL, \n\toverflow_count INTEGER NOT NULL, \n\tlast_overflow_at FLOAT, \n\tPRIMARY KEY (id)\n)",
+  "CREATE INDEX ix_notificationoutbox_delete_after ON notificationoutbox (delete_after)",
+  "CREATE INDEX ix_notificationoutbox_destination ON notificationoutbox (destination)",
+  "CREATE INDEX ix_notificationoutbox_next_attempt_at ON notificationoutbox (next_attempt_at)",
+  "CREATE INDEX ix_notificationoutbox_status ON notificationoutbox (status)"
+]
